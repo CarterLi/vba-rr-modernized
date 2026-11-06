@@ -12,8 +12,6 @@
 #include "../common/nesvideos-piece.h"
 #include "../common/vbalua.h"
 
-extern void directXMessage(const char *);
-
 // How the running backend is faring, read by the sound API menu (see
 // MainWndOptions.cpp): the blocks of audio written ahead of the one being played
 // and the latency they add.  Zero while no DirectSound backend is running.  The
@@ -136,13 +134,14 @@ bool DirectSound::init()
 
 		if (DSoundCreate == NULL)
 		{
-			directXMessage("DirectSoundCreate");
+			systemMessage(0, "DSOUND.DLL does not export DirectSoundCreate; "
+			                 "DirectSound is unavailable.");
 			return false;
 		}
 	}
 	else
 	{
-		directXMessage("DSOUND.DLL");
+		systemMessage(0, "Cannot load DSOUND.DLL; DirectSound is unavailable.");
 		return false;
 	}
 

@@ -5,9 +5,9 @@
 // any failure (no DLL, no audio device, no voices) init() returns false and
 // systemSoundInit() falls back to DirectSound.
 //
-// The failures are reported the way the DirectSound backend does it: the name
-// of what could not be resolved goes to directXMessage(), a failing call
-// reports its HRESULT.
+// The failures are reported the way the DirectSound backend does it: a call
+// that cannot be made reports what is missing, a failing call reports its
+// HRESULT.
 //
 // The emulator hands us one block of soundBufferLen bytes per emulated frame.
 // Each block is copied into a round-robin pool of buffers and submitted to a
@@ -38,8 +38,6 @@
 // the DirectSound backend's ring stands at about 150 ms.  Raise this if a slow
 // machine starts reporting dropouts in the sound API menu.
 #define XAUDIO2_SOUND_BUFFERS 4
-
-extern void directXMessage(const char *);
 
 // Counters shared with the DirectSound backend (defined there) that pace the
 // emulator against the audio clock.
@@ -238,11 +236,14 @@ bool XAudio2Sound::init()
 	if (FAILED(hr))
 	{
 		// ERROR_MOD_NOT_FOUND means the DLL itself is missing - say so, the
-		// plain HRESULT means nothing to a user on Windows 7.
+		// plain HRESULT means nothing to a user on Windows 7.  The caller
+		// switches to DirectSound right after this, so the message says what
+		// the emulator did rather than leaving the user to guess.
 		if ((unsigned int)hr == (unsigned int)HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND))
-			directXMessage("XAudio2_9.dll");
+			systemMessage(0, "XAudio2_9.dll is not available; "
+			                 "the sound has been switched to DirectSound.");
 		else
-			systemMessage(0, "Cannot create XAudio2 %08x", hr);
+			systemMessage(0, "Cannot create the XAudio2 engine %08x", hr);
 		pXAudio2 = NULL;
 		return false;
 	}

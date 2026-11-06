@@ -40,8 +40,6 @@
 #include "../version.h"
 
 extern int Init_2xSaI(u32);
-extern void directXMessage(const char *);
-
 // d3d11.dll and d3dcompiler_47.dll are not part of Windows 7, and an executable
 // that imports them cannot start there at all, even when it never touches the
 // Direct3D 11 renderer.  They are therefore resolved on demand, and
@@ -939,16 +937,20 @@ bool Direct3D11Display::initialize()
 
         if (!direct3D11Available())
 	{
-		// Same treatment as the other renderers: report what could not be
+		// Same treatment as the other renderers: name what could not be
 		// loaded and let the caller fall back to something else.
 		if (d3d11DLL == NULL)
-			directXMessage("D3D11.DLL");
+			systemMessage(0, "Cannot load D3D11.DLL; "
+			                 "the Direct3D 11 renderer is unavailable.");
 		else if (d3d11CreateDevice == NULL)
-			directXMessage("D3D11CreateDevice");
+			systemMessage(0, "D3D11.DLL does not export D3D11CreateDevice; "
+			                 "the Direct3D 11 renderer is unavailable.");
 		else if (d3dcompilerDLL == NULL)
-			directXMessage("D3DCOMPILER_47.DLL");
+			systemMessage(0, "Cannot load D3DCOMPILER_47.DLL; "
+			                 "the Direct3D 11 renderer is unavailable.");
 		else
-			directXMessage("D3DCompile");
+			systemMessage(0, "D3DCOMPILER_47.DLL does not export D3DCompile; "
+			                 "the Direct3D 11 renderer is unavailable.");
 		return false;
 	}
 
@@ -2367,7 +2369,7 @@ void Direct3D11Display::resize(int w, int h)
 	if (SUCCEEDED(hr))
 		createBackBufferViews();
 	else
-		systemMessage(0, "Failed swap chain resize %08x", hr);
+		systemMessage(0, "Failed to resize the Direct3D 11 swap chain %08x", hr);
 
 	// Recreate the overlay at the new back buffer size.
 	createOverlayTarget(w, h);

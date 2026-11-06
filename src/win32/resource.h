@@ -44,7 +44,6 @@
 #define IDS_OUT_OF_MEMORY               41
 #define IDS_STRING42                    42
 #define IDS_UNSUPPORTED_VBA_SGM         43
-#define IDS_DIRECTX_7_REQUIRED          44
 #define IDS_DISABLING_VIDEO_MEMORY      45
 #define IDS_SETTING_WILL_BE_EFFECTIVE   46
 #define IDS_DISABLING_EMULATION_ONLY    47

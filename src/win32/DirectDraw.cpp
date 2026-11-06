@@ -22,8 +22,6 @@
 extern u32 RGB_LOW_BITS_MASK;
 extern int systemSpeed;
 extern int Init_2xSaI(u32);
-extern void directXMessage(const char *);
-
 class DirectDrawDisplay : public IDisplay
 {
 private:
@@ -150,13 +148,14 @@ bool DirectDrawDisplay::initialize()
 
 		if (DDrawCreateEx == NULL)
 		{
-			directXMessage("DirectDrawCreateEx");
+			systemMessage(0, "DDRAW.DLL does not export DirectDrawCreateEx; "
+			                 "the DirectDraw renderer is unavailable.");
 			return FALSE;
 		}
 	}
 	else
 	{
-		directXMessage("DDRAW.DLL");
+		systemMessage(0, "Cannot load DDRAW.DLL; the DirectDraw renderer is unavailable.");
 		return FALSE;
 	}
 

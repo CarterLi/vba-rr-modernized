@@ -2334,7 +2334,7 @@ bool MainWnd::winFileRun(bool reopening)
 	// keeps a machine that cannot start the method the settings ask for from
 	// running without a picture.
 	if (!theApp.updateRenderMethod(true))
-		systemMessage(0, "No render method could be started");
+		systemMessage(0, "No renderer could be started; the game cannot be displayed.");
 
 	theApp.updateFrameSkip();
 

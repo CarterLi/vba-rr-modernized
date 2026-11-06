@@ -34,7 +34,6 @@ Invalid CBA code. Format is XXXXXXXX YYYY.	无效的 CBA 代码。格式为 XXXX
 Warning: Codes seem to be for a different game.\nCodes may not work correctly.	警告：这些代码似乎属于其他游戏。\n代码可能无法正常工作。
 Failed to allocate memory for %s	无法为 %s 分配内存
 Unsupported VisualBoyAdvance save game version %d	不支持的 VisualBoyAdvance 即时存档版本 %d
-DirectX 7.0 or greater is required to run.\nDownload at http://www.microsoft.com/directx.\n\nError found at: %s	运行需要 DirectX 7.0 或更高版本。\n下载地址：http://www.microsoft.com/directx。\n\n出错位置：%s
 Disabling Use Video Memory setting	正在禁用“使用显存”设置
 Setting will be effective the next time you start the emulator	该设置将在下次启动模拟器时生效
 Disabling Emulation Only setting	正在禁用“仅用于模拟”设置

@@ -200,14 +200,6 @@ void DrawTextMessages(u8 *dest, int pitch, int left, int bottom)
 	}
 }
 
-void directXMessage(const char *msg)
-{
-	systemMessage(
-	    IDS_DIRECTX_7_REQUIRED,
-	    "DirectX 7.0 or greater is required to run.\nDownload at http://www.microsoft.com/directx.\n\nError found at: %s",
-	    msg);
-}
-
 // The time a line was written, as a prefix for it.  A trace covers a whole
 // session, and what matters in it is the order of the steps around a change and
 // how far apart they were; milliseconds, because a renderer switch writes

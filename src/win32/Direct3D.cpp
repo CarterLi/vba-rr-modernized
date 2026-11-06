@@ -16,8 +16,6 @@
 #include "../version.h"
 
 extern int Init_2xSaI(u32);
-extern void directXMessage(const char *);
-
 typedef struct _D3DTLVERTEX
 {
 	float    sx; /* Screen coordinates */
@@ -231,7 +229,7 @@ bool Direct3DDisplay::initialize()
 	d3dDLL = LoadLibrary(_T("D3D9.DLL"));
 	if (d3dDLL == NULL)
 	{
-		directXMessage("D3D9.DLL");
+		systemMessage(0, "Cannot load D3D9.DLL; the Direct3D 9 renderer is unavailable.");
 		return FALSE;
 	}
 
@@ -297,7 +295,8 @@ bool Direct3DDisplay::initialize()
 		Init_2xSaI(555);
 		break;
 	default:
-		systemMessage(0, "Unsupport D3D format %d", mode.Format);
+		systemMessage(0, "Unsupported desktop display format %d; "
+		                 "the Direct3D 9 renderer cannot start.", mode.Format);
 		return false;
 	}
 	theApp.fsColorDepth = systemColorDepth;
@@ -448,7 +447,8 @@ bool Direct3DDisplay::initializeOffscreen(int w, int h)
 		{
 			filterDisabled        = true;
 			theApp.filterFunction = NULL;
-			systemMessage(0, "3D card cannot support needed texture size for filter function. Disabling it");
+			systemMessage(0, "The 3D card cannot hold the texture size the filter needs; "
+			                 "disabling the filter.");
 		}
 		return false;
 	}
@@ -552,7 +552,7 @@ void Direct3DDisplay::restoreDeviceObjects()
 		pBackBuffer->Release();
 	}
 	else
-		systemMessage(0, "Failed GetBackBuffer %08x", hr);
+		systemMessage(0, "Failed to get the Direct3D 9 back buffer %08x", hr);
 
 	// Set up the texture
 	pDevice->SetTextureStageState(0, D3DTSS_COLOROP,   D3DTOP_MODULATE);
@@ -914,7 +914,7 @@ void Direct3DDisplay::resize(int w, int h)
 				initializeOffscreen(width, height);
 		}
 		else
-			systemMessage(0, "Failed device reset %08x", hr);
+			systemMessage(0, "Failed to reset the Direct3D 9 device %08x", hr);
 	}
 	calculateVertices();
 }

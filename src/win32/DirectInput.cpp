@@ -158,8 +158,6 @@ static const struct {
 	{ DIK_MEDIASELECT,	VK_LAUNCH_MEDIA_SELECT,	0 },
 };
 
-extern void directXMessage(const char *);
-
 #define POV_UP    1
 #define POV_DOWN  2
 #define POV_RIGHT 4
@@ -1351,13 +1349,15 @@ bool DirectInput::initialize()
 
 		if (DInputCreate == NULL)
 		{
-			directXMessage("DirectInput8Create");
+			systemMessage(0, "DINPUT8.DLL does not export DirectInput8Create; "
+			                 "the program cannot start without DirectInput.");
 			return false;
 		}
 	}
 	else
 	{
-		directXMessage("dinput8.dll");
+		systemMessage(0, "Cannot load DINPUT8.DLL; "
+		                 "the program cannot start without DirectInput.");
 		return false;
 	}
 
