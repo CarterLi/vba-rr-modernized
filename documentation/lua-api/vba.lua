@@ -184,6 +184,24 @@ function emu.frameadvance() end
 ---of a frame (that is, from a callback) it only sets the pause and returns.
 function emu.pause() end
 
+---Undoes `emu.pause()`, and also puts the speed back to `normal` so a script
+---that paused during a speed mode does not leave the emulator throttled the
+---way that mode was.
+function emu.unpause() end
+
+---Resets the emulated machine, exactly like Reset in the menu.  The script
+---keeps running; the frame it is inside is lost, so a script that draws every
+---frame simply picks up again on the next one.
+function emu.reset() end
+
+---True while the script runs at a frame boundary: from `registerbefore`,
+---`registerafter`, the body of a `while true do emu.frameadvance() end` loop,
+---or `gui.register`'s callback.  A `memory.register*` hook fires in the middle
+---of a frame, where it is not safe to read the whole framebuffer or draw a HUD
+---in one piece, and this is how such a hook tells the two apart.
+---@return boolean
+function emu.atframeboundary() end
+
 ---Frame counter of the running movie, or the number of frames since the last
 ---reset when no movie is active.
 ---@return integer
@@ -249,6 +267,18 @@ function emu.remapinputdisplay(port, mapping, padtype) end
 
 ---Saves a numbered screen capture, exactly like the menu command.
 function emu.screenshot() end
+
+---The ROM's four character game code, the string a cheat database is keyed on:
+---`AGB-BPRE-USA` style carts keep it at 0xAC and it reads as "BPRE" here.  GB
+---and GBC carts have no game code, so the four characters of the title field at
+---0x134 are returned instead and are whatever the cartridge happens to hold.
+---@return string
+function emu.gamecode() end
+
+---The first two characters of `emu.gamecode()`, which is what DeSmuME reports
+---for its "small" code.
+---@return string
+function emu.smallgamecode() end
 
 ---Prints to the Lua console: the same function as the global `print`, which
 ---also accepts any value and expands tables.
@@ -344,6 +374,16 @@ function memory.getregister(name) end
 ---@param name VbaRegisterName
 ---@param value integer truncated to the width of the register
 function memory.setregister(name, value) end
+
+---Whether the address is inside a region the machine can actually read.  On a
+---GBA that is BIOS, EWRAM, IWRAM, I/O, palette, VRAM, OAM, ROM and the save
+---chip; on a GB the whole 0x0000-0xFFFF space.  The test is by region, so it
+---says nothing about which bytes inside a writable region the game has set up.
+---A script written for several games uses it to skip the parts that belong to
+---another one instead of reading a meaningless value out of unmapped space.
+---@param address integer
+---@return boolean
+function memory.isvalid(address) end
 
 ---Reads from the GB ROM rather than the address space: the address is not
 ---banked and no mapper is applied.
@@ -467,6 +507,26 @@ function joypad.getup(port, padtype) end
 
 ---Alias of `joypad.getup`.
 joypad.readup = joypad.getup
+
+---The pad the user is physically holding, with no movie and no script input
+---mixed in.  This is `joypad.get(port, "JOYPAD_USER")` under the name the other
+---emulators use, so a script written for DeSmuME runs here unchanged.  Note
+---that VBA overlays movie input with XOR rather than replacing it, so a button
+---a movie turns on shows up as released here while the game still receives it
+---as pressed; `joypad.get` is the one that answers that question.
+---@param port? integer defaults to 0
+---@return VbaButtonTable every button
+function joypad.peek(port) end
+
+---Only the buttons the user is physically holding.
+---@param port? integer defaults to 0
+---@return VbaButtonTable
+function joypad.peekdown(port) end
+
+---Only the buttons the user is not physically holding, mapped to false.
+---@param port? integer defaults to 0
+---@return VbaButtonTable
+function joypad.peekup(port) end
 
 ---Sets the pad the emulator uses from the next frame on.  The table replaces
 ---what this script set before: a button that is not `true` is not pressed by
@@ -660,6 +720,28 @@ function gui.opacity(alpha) end
 ---The older spelling of `gui.opacity`: 0 is solid, 4 is invisible.
 ---@param strength number
 function gui.transparency(strength) end
+
+---The layer mask the renderer is drawing with, using the bits the Graphics
+---Layers menu toggles:
+---
+---* 0x0100 BG0, 0x0200 BG1, 0x0400 BG2, 0x0800 BG3
+---* 0x1000 OBJ, 0x2000 windows and colour effects
+---
+---0xFF00, every layer on, is the default.
+---@return integer
+function gui.getlayermask() end
+
+---Turns layers on and off and returns the mask that was in force before the
+---call, so a script can put it back when it is done.  This is the same switch
+---the Graphics Layers menu flips, so the menu tick follows along.
+---
+---DeSmuME takes a second argument here because it has two screens.  VBA has
+---one, so the sub-screen argument is accepted and ignored; a DeSmuME script
+---that isolates a layer on the main screen works unchanged.
+---@param mask integer OR of the bits `gui.getlayermask` describes
+---@param subscreen? integer ignored, see above
+---@return integer the previous mask
+function gui.setlayermask(mask, subscreen) end
 
 ---Shows a message box and, for the two question types, waits for the answer.
 ---@param text string

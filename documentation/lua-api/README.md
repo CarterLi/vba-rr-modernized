@@ -76,11 +76,11 @@ other.
 
 | Table | Entries | Notes |
 | --- | --- | --- |
-| `emu` / `vba` | 20 | the same table, `vba` is the old name |
-| `memory` | 45 | includes the read-only `gbrom*` group and all aliases |
-| `gui` | 26 | canvas is fixed at 256x224 |
+| `emu` / `vba` | 25 | the same table, `vba` is the old name |
+| `memory` | 46 | includes the read-only `gbrom*` group and all aliases |
+| `gui` | 28 | canvas is fixed at 256x224 |
 | `movie` | 15 | |
-| `joypad` | 8 | |
+| `joypad` | 11 | `peek*` read the physical pad only |
 | `savestate` | 3 | |
 | `avi` | 3 | |
 | `input` | 2 | |
@@ -113,6 +113,10 @@ the general semantics; the following is what this branch actually does, and
 | alpha of `gui.parsecolor` | — | scaled by the current `gui.opacity`/`gui.transparency` before it is returned |
 | `gui` canvas | 239 pixels high | 256x224 (`LUA_SCREEN_WIDTH/HEIGHT`), anything outside is dropped |
 | `gui.getpixel` | — | reads the **picture**, not the gui canvas; out of bounds returns `0,0,0` |
+| `joypad.peek` `peekdown` `peekup` | absent from the VBA page, present in DeSmuME | present, and equal to `joypad.get/getdown/getup(port, "JOYPAD_USER")`. See the note on XOR below |
+| `gui.setlayermask` | absent | one mask argument; DeSmuME's second (sub-screen) argument is accepted and ignored, and the **previous** mask is returned |
+| `emu.gamecode` | absent | present; on a GBA it is the four bytes at 0xAC, on a GB the four characters of the title at 0x134 (GB carts have no game code) |
+| `memory.isvalid` | absent | present; the test is by **region**, so it does not say whether the game has initialised a byte inside a valid one |
 | `vba.message` | "displayed on screen" | when the status bar is visible it goes **only** to the status bar and nothing is drawn on the picture; the built-in bitmap font on the picture is ASCII only, so a whole line containing non-ASCII is skipped |
 | `input.get()` | — | only implemented in the Windows frontend; other platforms return an empty table |
 | `math.random` / `math.randomseed` | C `rand()` | SFMT, **one generator per script**. `rand()` in a stock Lua 5.1 built with MSVC has only 15 bits (`RAND_MAX` 32767), so `math.random(1, 100000)` can return at most 32767 values; the signature is unchanged, so it is not redeclared here |
@@ -124,8 +128,40 @@ Present but undocumented: the `emu` alias, `memory.registerread`,
 `vba.screenshot`, `vba.remapinputdisplay`, `movie.framecount`, `sound.get`,
 `avi.pause/resume`.
 
-The three extra `gui` drawing functions:
+### Why `joypad.peek` is not always the opposite of `joypad.get`
 
+DeSmuME *replaces* the pad with the movie's input, so its `peek` (physical) and
+`get` (what the game sees) differ only where a movie or a script took over. VBA
+**XORs** the movie input into the physical pad:
+
+```c
+currentButtons[i] = movieButtons[i] ^ joypadButtons[i];
+```
+
+so a button pressed on the keyboard and switched off by the movie reads as
+*pressed* from `joypad.peek` and *released* from `joypad.get`, and a button only
+the movie presses reads the other way round. The pair still tells the two apart
+— it is just mirrored. A HUD that colours "held by the user" and "sent to the
+game" separately has to compare both instead of assuming one contains the other.
+
+### The pad drawing
+
+**Tools > Head-Up Display > Graphical Input** puts a drawing of the pad in the
+bottom right corner of the picture, coloured by the same rule: black where both
+pads agree, red where only the game got the button, green where only the user is
+holding it. It is drawn by the emulator rather than through `gui`, so it works
+without a script and appears in every display backend.
+
+It is meant to cost the game as little as possible: the shell is an outline with
+no fill, an unpressed button is a translucent shape, and only a button that is
+actually pressed is filled in solid. It is scaled and filtered along with the
+picture, since it is part of the same buffer the `gui` canvas goes into.
+
+A script can draw its own version of this with `joypad.peek` and `joypad.get` if
+it wants it somewhere else, or wants to add the frame number and a progress bar
+to it.
+
+The three extra `gui` drawing functions:
 ```lua
 gui.drawcircle(x, y, radius, color)        -- hollow circle, midpoint algorithm
 gui.fillbox(x1, y1, x2, y2, color)         -- solid rectangle, no outline

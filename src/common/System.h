@@ -38,6 +38,10 @@ extern bool systemReadJoypads();
 extern u32  systemGetOriginalJoypad(int, bool);
 extern void systemUpdateJoypads(bool sensor);
 extern void systemMixJoypadInput(int which, int type);
+// The pad's buttons, i.e. systemGetJoypad() without the "non-button" flags.
+// Anything that asks "is A held" has to use this one; see the definition for
+// what those flags are and where they land.
+extern u32  systemGetJoypadButtons(int);
 extern u32  systemGetJoypad(int);
 extern void systemSetJoypad(int, u32);
 extern void systemClearJoypads();

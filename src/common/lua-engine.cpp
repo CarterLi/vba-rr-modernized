@@ -631,6 +631,100 @@ static int vba_pause(lua_State *L)
 	return lua_yield(L, 0);
 }
 
+// string emu.gamecode()
+//
+//   The ROM's four character game code, the same string a cheat database is
+//   keyed on.  GBA carts keep it at 0xAC; GB and GBC carts have no game code,
+//   so the title field at 0x134 is returned instead and callers get whatever
+//   the cartridge happens to put there.
+static int emu_gamecode(lua_State *L)
+{
+	extern u8 *rom;
+	extern u8 *gbRom;
+
+	char code[5] = { 0, 0, 0, 0, 0 };
+
+	if (systemIsRunningGBA())
+	{
+		if (rom)
+			memcpy(code, rom + 0xac, 4);
+	}
+	else if (gbRom)
+	{
+		memcpy(code, gbRom + 0x134, 4);
+	}
+
+	lua_pushstring(L, code);
+	return 1;
+}
+
+// string emu.smallgamecode()
+//
+//   The first two characters of emu.gamecode(), which is what DeSmuME reports
+//   for its "small" code.  On a GBA cart those are the game's own letters
+//   ("AGB" style titles put the region in the last character instead).
+static int emu_smallgamecode(lua_State *L)
+{
+	extern u8 *rom;
+	extern u8 *gbRom;
+
+	char code[3] = { 0, 0, 0 };
+
+	if (systemIsRunningGBA())
+	{
+		if (rom)
+			memcpy(code, rom + 0xac, 2);
+	}
+	else if (gbRom)
+	{
+		memcpy(code, gbRom + 0x134, 2);
+	}
+
+	lua_pushstring(L, code);
+	return 1;
+}
+
+// emu.reset()
+//
+//   Resets the emulated machine, exactly like the menu command.  The script
+//   keeps running; the frame it is inside is lost, so a script that redraws
+//   every frame simply picks up again on the next one.
+static int emu_reset(lua_State *L)
+{
+	systemReset();
+	return 0;
+}
+
+// emu.unpause()
+//
+//   The inverse of emu.pause().  It also clears the speed mode pause() left
+//   behind, so a script that pauses and later unpauses does not stay in
+//   whatever throttling state the pause happened in.
+static int emu_unpause(lua_State *L)
+{
+	VbaLuaState *state = VbaLuaState::fromLua(L);
+
+	systemSetPause(false);
+	if (state)
+		state->speedmode = VbaLuaState::SPEED_NORMAL;
+
+	return 0;
+}
+
+// bool emu.atframeboundary()
+//
+//   True while the script is running at a frame boundary, i.e. from the
+//   frame-advance hook rather than from a memory callback partway through a
+//   frame.  Callbacks that can run anywhere use this to decide whether it is
+//   safe to draw a HUD or read the whole framebuffer.
+static int emu_atframeboundary(lua_State *L)
+{
+	VbaLuaState *state = VbaLuaState::fromLua(L);
+
+	lua_pushboolean(L, state && state->frameBoundary);
+	return 1;
+}
+
 static int vba_registerpoweron(lua_State *L)
 {
 	if (!lua_isnil(L, 1))
@@ -1319,7 +1413,17 @@ void VbaLuaState::callCallbacks(LuaCallID calltype)
 	int errorcode = 0;
 	if (lua_isfunction(L, -1))
 	{
+		// Every registered callback runs between frames, never partway through
+		// one, so emu.atframeboundary() has to answer true inside it.  The flag
+		// is saved because a callback may be reached from inside the main
+		// script's own frame boundary, where it is already set.
+		const bool atBoundary = frameBoundary;
+		frameBoundary = true;
+
 		errorcode = lua_pcall(L, 0, 0, 0);
+
+		frameBoundary = atBoundary;
+
 		if (errorcode)
 			HandleCallbackError(L);
 	}
@@ -1615,6 +1719,38 @@ int movie_getlength(lua_State *L)
 		lua_pushinteger(L, VBAMovieGetLength());
 	else
 		lua_pushinteger(L, 0);
+	return 1;
+}
+
+// bool memory.isvalid(int address)
+//
+//   Whether the address is backed by memory the game can actually read.  A
+//   script written for several games uses it to skip the parts that apply to a
+//   different one, instead of reading a meaningless value out of unmapped
+//   space.  The test is by region, so it says nothing about which bytes inside
+//   a writable region the game has initialised.
+static int memory_isvalid(lua_State *L)
+{
+	u32 addr = (u32)luaL_checkinteger(L, 1);
+
+	if (systemIsRunningGBA())
+	{
+		const bool valid = (addr <= 0x00003FFF)                 // BIOS
+		                || (addr >= 0x02000000 && addr <= 0x0203FFFF)  // EWRAM
+		                || (addr >= 0x03000000 && addr <= 0x03007FFF)  // IWRAM
+		                || (addr >= 0x04000000 && addr <= 0x040003FE)  // I/O
+		                || (addr >= 0x05000000 && addr <= 0x050003FF)  // palette
+		                || (addr >= 0x06000000 && addr <= 0x06017FFF)  // VRAM
+		                || (addr >= 0x07000000 && addr <= 0x070003FF)  // OAM
+		                || (addr >= 0x08000000 && addr <= 0x0DFFFFFF)  // ROM
+		                || (addr >= 0x0E000000 && addr <= 0x0E00FFFF); // save
+		lua_pushboolean(L, valid);
+		return 1;
+	}
+
+	// The whole GB address space is reachable; a cart that leaves a region out
+	// returns 0xFF for it rather than faulting.
+	lua_pushboolean(L, addr <= 0xFFFF);
 	return 1;
 }
 
@@ -2055,8 +2191,11 @@ static int joy_get_internal(lua_State *L, bool reportUp, bool reportDown, enum L
 	}
 	else
 	{
-		// Reads the mixed input that the game actually receives and reacts to
-		buttons = systemGetJoypad(which);
+		// Reads the mixed input that the game actually receives and reacts to.
+		// Not systemGetJoypad(), whose extButtons carry the speedup/capture/
+		// gameshark flags shifted onto bits 0-2: that would report A held for
+		// as long as the throttle is down.
+		buttons = systemGetJoypadButtons(which);
 	}
 
 	lua_newtable(L);
@@ -2099,6 +2238,43 @@ static int joypad_getup(lua_State *L)
 {
 	enum LuaJoypadType type = joypad_parse_type(L, 2);
 	return joy_get_internal(L, true, false, type);
+}
+
+// The peek family reads what the user is physically holding, with no movie and
+// no script input mixed in.  VBA could already do that through
+// joypad.get(0, "JOYPAD_USER"); these are the names the other emulators use, so
+// a script written for DeSmuME runs here without knowing about the padtype
+// argument.  The default port is filled in here because joy_get_internal()
+// requires one.
+static int joypad_peek_arg(lua_State *L)
+{
+	if (lua_gettop(L) < 1 || lua_isnil(L, 1))
+	{
+		lua_pushinteger(L, 0);
+		lua_insert(L, 1);
+	}
+	return 0;
+}
+
+// table joypad.peek(which = 0)
+static int joypad_peek(lua_State *L)
+{
+	joypad_peek_arg(L);
+	return joy_get_internal(L, true, true, LuaJoypadType::LUAJOYPAD_USER);
+}
+
+// table joypad.peekdown(which = 0)
+static int joypad_peekdown(lua_State *L)
+{
+	joypad_peek_arg(L);
+	return joy_get_internal(L, false, true, LuaJoypadType::LUAJOYPAD_USER);
+}
+
+// table joypad.peekup(which = 0)
+static int joypad_peekup(lua_State *L)
+{
+	joypad_peek_arg(L);
+	return joy_get_internal(L, true, false, LuaJoypadType::LUAJOYPAD_USER);
 }
 
 // joypad.set(int which = 0, table buttons, string padtype = "JOYPAD_GAME")
@@ -3661,6 +3837,40 @@ static void LuaDisplayString(VbaLuaState *state, const char *string, int y, int 
 //  Displays the given text on the screen, using the same font and techniques as the
 
 //  main HUD.
+// int gui.getlayermask()
+//
+//   The layer mask the renderer is currently drawing with.  The bits are the
+//   ones the Graphics Layers menu toggles:
+//     0x0100 BG0   0x0200 BG1   0x0400 BG2   0x0800 BG3
+//     0x1000 OBJ   0x2000 windows and colour effects
+//   0xff00, every layer on, is the default.
+static int gui_getlayermask(lua_State *L)
+{
+	lua_pushinteger(L, layerSettings);
+	return 1;
+}
+
+// int gui.setlayermask(int mask)
+//
+//   Turns layers on and off, and returns the mask that was in force before the
+//   call so a script can put it back when it is done.  This is the same switch
+//   the Graphics Layers menu flips, so a script can isolate a background for
+//   analysis and the user sees the menu tick follow along.
+//
+//   DeSmuME takes two arguments here because it has two screens.  VBA has one,
+//   so the sub-screen argument is ignored and a script that passes two works
+//   unchanged as far as the main screen goes.
+static int gui_setlayermask(lua_State *L)
+{
+	const int32 previous = layerSettings;
+
+	if (lua_gettop(L) >= 1 && !lua_isnil(L, 1))
+		layerSettings = (int32)luaL_checkinteger(L, 1);
+
+	lua_pushinteger(L, previous);
+	return 1;
+}
+
 static int gui_text(lua_State *L)
 {
 	VbaLuaState *state = VbaLuaState::fromLua(L);
@@ -4782,6 +4992,11 @@ static const struct luaL_Reg vbalib[] = {
 	{ "message",		vba_message			 },
 	{ "remapinputdisplay",	vba_remapinputdisplay	},
 	{ "screenshot",     vba_screenshot       },
+	{ "gamecode",       emu_gamecode         },
+	{ "smallgamecode",  emu_smallgamecode    },
+	{ "reset",          emu_reset            },
+	{ "unpause",        emu_unpause          },
+	{ "atframeboundary",emu_atframeboundary  },
 	{ "print",			print				 }, // sure, why not
 	{ NULL,				NULL				 }
 };
@@ -4799,6 +5014,7 @@ static const struct luaL_Reg memorylib[] = {
 	{ "writedword",				memory_writedword			},
 	{ "getregister",			memory_getregister			},
 	{ "setregister",			memory_setregister			},
+	{ "isvalid",				memory_isvalid				},
 	{ "gbromreadbyte",			memory_gbromreadbyte		},
 	{ "gbromreadbytesigned",	memory_gbromreadbytesigned	},
 	{ "gbromreadword",			memory_gbromreadword		},
@@ -4846,6 +5062,11 @@ static const struct luaL_Reg joypadlib[] = {
 	{ "getdown",  joypad_getdown  },
 	{ "getup",	  joypad_getup	  },
 	{ "set",	  joypad_set	  },
+
+	// Physical input only, no movie and no script overlay.
+	{ "peek",	  joypad_peek	  },
+	{ "peekdown", joypad_peekdown },
+	{ "peekup",	  joypad_peekup	  },
 
 	// alternative names
 	{ "read",	  joypad_get	  },
@@ -4907,6 +5128,8 @@ static const struct luaL_Reg guilib[] = {
 	{ "gdscreenshot", gui_gdscreenshot	   },
 	{ "gdoverlay",	  gui_gdoverlay		   },
 	{ "getpixel",	  gui_getpixel		   },
+	{ "setlayermask", gui_setlayermask	   },
+	{ "getlayermask", gui_getlayermask	   },
 
 	// alternative names
 	{ "drawtext",	  gui_text			   },
@@ -5560,7 +5783,15 @@ void VbaLuaState::guiFrame(uint8 *screen, int pitch, int width, int height)
 		// We call it now
 		numTries = 1000;
 
+		// This is the frame boundary as far as the script can tell: the frame
+		// is finished and only the canvas is being painted.
+		const bool atBoundary = frameBoundary;
+		frameBoundary = true;
+
 		int ret = lua_pcall(L, 0, 0, 0);
+
+		frameBoundary = atBoundary;
+
 		if (ret != 0)
 		{
 			// This is grounds for trashing the function

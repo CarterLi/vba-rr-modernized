@@ -200,18 +200,30 @@ void systemMixJoypadInput(int i, int type)
 
 // get currently mixed joypad input for the game to receive
 // this WILL include the lua-overriding input
+//
+// It also ORs in extButtons, which are not buttons at all: the GBA and GB cores
+// rewrite that global at the end of every frame as `systemGetJoypad(0) >> 18`
+// (see CPUGetUserInput), i.e. bit 0 for speedup, bit 1 for capture and bit 2
+// for the gameshark key.  Shifted down like that they sit on top of A, B and
+// Select, so a caller that only wants to know which buttons are held - the pad
+// drawing, a script asking joypad.get - would see A pressed for as long as
+// speedup is held.  Those callers use systemGetJoypadButtons() instead.
 u32 systemGetJoypad(int i)
+{
+	return systemGetJoypadButtons(i) | extButtons;
+}
+
+// the buttons the game receives, with the flags above left out
+u32 systemGetJoypadButtons(int i)
 {
 	if (i < 0 || i > 3)
 		i = systemGetDefaultJoypad();
 
-	u32 res = currentButtons[i];
-
 	// lua-overriding input
 	if (VBALuaUsingJoypad(i))
-		res = VBALuaReadJoypad(i);
+		return VBALuaReadJoypad(i);
 
-	return res | extButtons;
+	return currentButtons[i];
 }
 
 // set currently mixed joypad input for the game to receive
