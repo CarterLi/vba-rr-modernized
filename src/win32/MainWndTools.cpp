@@ -20,6 +20,7 @@
 #include "Dialogs/GBPaletteView.h"
 #include "Dialogs/GBTileView.h"
 #include "Dialogs/GDBConnection.h"
+#include "Dialogs/GraphicalInput.h"
 #include "Dialogs/IOViewer.h"
 #include "Dialogs/MapView.h"
 #include "Dialogs/MemoryViewerDlg.h"
@@ -35,6 +36,7 @@
 #include "../gba/GBAGlobals.h"
 #include "../gb/GB.h"
 #include "../common/SystemGlobals.h"
+#include "../common/OsdOverlay.h"
 
 extern int32 soundQuality;
 
@@ -375,6 +377,29 @@ void MainWnd::OnToolsNextInputDisplay()
 void MainWnd::OnUpdateToolsNextInputDisplay(CCmdUI *pCmdUI)
 {
 	pCmdUI->SetCheck(theApp.nextInputDisplay);
+}
+
+// The pad drawing lives in the emulator's own frame, so nothing has to be
+// re-laid out here: the next frame picks the change up.  The two text displays
+// above are independent of it and can be on at the same time.
+void MainWnd::OnToolsGraphicalInput()
+{
+	osdGraphicalInput = !osdGraphicalInput;
+	systemScreenMessage(osdGraphicalInput ? "Graphical Input On" : "Graphical Input Off");
+}
+
+void MainWnd::OnUpdateToolsGraphicalInput(CCmdUI *pCmdUI)
+{
+	pCmdUI->SetCheck(osdGraphicalInput);
+}
+
+// Where the pad sits and how it is drawn.  Like the toggle above, the settings
+// land in the drawing itself, so the frame after OK already shows them; the
+// dialog never has to tell a backend anything.
+void MainWnd::OnToolsGraphicalInputSettings()
+{
+	CGraphicalInputDlg dialog(this);
+	dialog.DoModal();
 }
 
 void MainWnd::OnToolsDebugGdb()

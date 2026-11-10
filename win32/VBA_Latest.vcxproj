@@ -970,6 +970,7 @@ call "$(ProjectDir)defaultconfig\CopyWgpu.bat" "$(Platform)" "$(OutDir)"</Comman
     <ClCompile Include="..\src\common\memgzio.c" />
     <ClCompile Include="..\src\common\movie.cpp" />
     <ClCompile Include="..\src\common\nesvideos-piece.cpp" />
+    <ClCompile Include="..\src\common\OsdOverlay.cpp" />
     <ClCompile Include="..\src\common\System.cpp" />
     <ClCompile Include="..\src\common\SystemGlobals.cpp" />
     <ClCompile Include="..\src\common\Text.cpp" />
@@ -1088,6 +1089,7 @@ call "$(ProjectDir)defaultconfig\CopyWgpu.bat" "$(Platform)" "$(OutDir)"</Comman
     <ClCompile Include="..\src\win32\Dialogs\GBPrinterDlg.cpp" />
     <ClCompile Include="..\src\win32\Dialogs\GBTileView.cpp" />
     <ClCompile Include="..\src\win32\Dialogs\GDBConnection.cpp" />
+    <ClCompile Include="..\src\win32\Dialogs\GraphicalInput.cpp" />
     <ClCompile Include="..\src\win32\Dialogs\GSACodeSelect.cpp" />
     <ClCompile Include="..\src\win32\Dialogs\IOViewer.cpp" />
     <ClCompile Include="..\src\win32\Dialogs\Joypad.cpp" />
@@ -1187,6 +1189,7 @@ call "$(ProjectDir)defaultconfig\CopyWgpu.bat" "$(Platform)" "$(OutDir)"</Comman
     <ClInclude Include="..\src\common\movie.h" />
     <ClInclude Include="..\src\common\nesvideos-piece.h" />
     <ClInclude Include="..\src\common\SystemGlobals.h" />
+    <ClInclude Include="..\src\common\OsdOverlay.h" />
     <ClInclude Include="..\src\filters\filters.h" />
     <ClInclude Include="..\src\filters\xbrz.h" />
     <ClInclude Include="..\src\filters\xbrz_config.h" />
@@ -1287,6 +1290,7 @@ call "$(ProjectDir)defaultconfig\CopyWgpu.bat" "$(Platform)" "$(OutDir)"</Comman
     <ClInclude Include="..\src\win32\Dialogs\GBPrinterDlg.h" />
     <ClInclude Include="..\src\win32\Dialogs\GBTileView.h" />
     <ClInclude Include="..\src\win32\Dialogs\GDBConnection.h" />
+    <ClInclude Include="..\src\win32\Dialogs\GraphicalInput.h" />
     <ClInclude Include="..\src\win32\Dialogs\GSACodeSelect.h" />
     <ClInclude Include="..\src\win32\Dialogs\IOViewer.h" />
     <ClInclude Include="..\src\win32\Dialogs\IOViewerRegs.h" />

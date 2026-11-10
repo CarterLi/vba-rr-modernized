@@ -1464,6 +1464,43 @@ BEGIN
     CONTROL         "",IDC_TEXT_MARGIN_BOTTOM_SPIN,"msctls_updown32",UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ARROWKEYS | UDS_NOTHOUSANDS,115,179,10,12
 END
 
+// The graphical input display's place on the picture and how strongly it is
+// drawn.  The position is a percentage of the picture and the size is in pixels
+// of it, so neither depends on the scale a backend runs at, and the same
+// setting lands in the same relative place on GBA and on GB.  Opacity is the
+// alpha of an unpressed button: 25 is the faint wash the pad is drawn at by
+// default, 100 makes the buttons solid.
+IDD_PAD_SETTINGS DIALOGEX 0, 0, 210, 200
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Graphical Input"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    LTEXT           "X and Y are percentages of the picture:",IDC_STATIC,7,7,196,8
+    LTEXT           "0% is the left/top edge, 100% the right/bottom one and 50% centres the pad. Width is in pixels of the picture in use (240 x 160 for GBA, 160 x 144 for GB).",IDC_STATIC,7,17,196,24
+    GROUPBOX        "Placement",IDC_STATIC,7,46,196,40
+    RTEXT           "X position (%):",IDC_STATIC,13,57,72,8
+    EDITTEXT        IDC_PAD_X,89,55,52,12,ES_AUTOHSCROLL | ES_NUMBER | ES_RIGHT | WS_TABSTOP
+    CONTROL         "",IDC_PAD_X_SPIN,"msctls_updown32",UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ARROWKEYS | UDS_NOTHOUSANDS,131,55,10,12
+    RTEXT           "Y position (%):",IDC_STATIC,13,73,72,8
+    EDITTEXT        IDC_PAD_Y,89,71,52,12,ES_AUTOHSCROLL | ES_NUMBER | ES_RIGHT | WS_TABSTOP
+    CONTROL         "",IDC_PAD_Y_SPIN,"msctls_updown32",UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ARROWKEYS | UDS_NOTHOUSANDS,131,71,10,12
+    GROUPBOX        "Appearance",IDC_STATIC,7,92,196,56
+    RTEXT           "Width:",IDC_STATIC,13,103,72,8
+    EDITTEXT        IDC_PAD_WIDTH,89,101,52,12,ES_AUTOHSCROLL | ES_NUMBER | ES_RIGHT | WS_TABSTOP
+    CONTROL         "",IDC_PAD_WIDTH_SPIN,"msctls_updown32",UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ARROWKEYS | UDS_NOTHOUSANDS,131,101,10,12
+    RTEXT           "Outline:",IDC_STATIC,13,119,72,8
+    EDITTEXT        IDC_PAD_OUTLINE,89,117,52,12,ES_AUTOHSCROLL | ES_NUMBER | ES_RIGHT | WS_TABSTOP
+    CONTROL         "",IDC_PAD_OUTLINE_SPIN,"msctls_updown32",UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ARROWKEYS | UDS_NOTHOUSANDS,131,117,10,12
+    RTEXT           "Opacity (%):",IDC_STATIC,13,135,72,8
+    EDITTEXT        IDC_PAD_OPACITY,89,133,52,12,ES_AUTOHSCROLL | ES_NUMBER | ES_RIGHT | WS_TABSTOP
+    CONTROL         "",IDC_PAD_OPACITY_SPIN,"msctls_updown32",UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ARROWKEYS | UDS_NOTHOUSANDS,131,133,10,12
+    LTEXT           "The height follows from the width. Outline 0 removes the button edges.",IDC_STATIC,7,150,196,16
+    LTEXT           "Opacity is the alpha of an unpressed button: 25 is the faint wash, 100 is solid.",IDC_STATIC,7,166,196,16
+    PUSHBUTTON      "Reset",IDC_PAD_RESET,7,184,50,14
+    DEFPUSHBUTTON   "OK",IDOK,100,184,50,14
+    PUSHBUTTON      "Cancel",IDCANCEL,153,184,50,14
+END
+
 IDD_LUA DIALOGEX 0, 0, 270, 150
 STYLE DS_SETFONT | DS_FIXEDSYS | WS_MINIMIZEBOX | WS_POPUP | WS_CLIPCHILDREN | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME
 CAPTION "Lua Script"
@@ -2481,6 +2518,8 @@ BEGIN
             MENUITEM "    Extra Counter &Reset",    ID_TOOLS_EXTRACOUNTERRESET
             MENUITEM "&Input",                      ID_TOOLS_INPUTDISPLAY
             MENUITEM "    &Next-Frame Input",       ID_TOOLS_NEXTINPUTDISPLAY
+            MENUITEM "    &Graphical Input",        ID_TOOLS_GRAPHICALINPUT
+            MENUITEM "    Graphical Input &Settings...",ID_TOOLS_GRAPHICALINPUTSETTINGS
             MENUITEM SEPARATOR
             MENUITEM "&Status Bar",                 ID_TOOLS_STATUSBAR
             MENUITEM "&Text Display Options...",    ID_OPTIONS_VIDEO_TEXTDISPLAYOPTIONS

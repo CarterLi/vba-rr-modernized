@@ -1,0 +1,5 @@
+# Build output of the pad raster test.
+pad_test
+pad_test.exe
+*.ppm
+*.png

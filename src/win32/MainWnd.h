@@ -554,7 +554,10 @@ protected:
 	afx_msg void OnUpdateToolsInputDisplay(CCmdUI*pCmdUI);
 	afx_msg void OnToolsNextInputDisplay();
 	afx_msg void OnUpdateToolsNextInputDisplay(CCmdUI*pCmdUI);
-	afx_msg void OnToolsDebugGdb();
+	afx_msg void OnToolsGraphicalInput();
+afx_msg void OnUpdateToolsGraphicalInput(CCmdUI*pCmdUI);
+afx_msg void OnToolsGraphicalInputSettings();
+afx_msg void OnToolsDebugGdb();
 	afx_msg void OnUpdateToolsDebugGdb(CCmdUI*pCmdUI);
 	afx_msg void OnToolsDebugLoadandwait();
 	afx_msg void OnUpdateToolsDebugLoadandwait(CCmdUI*pCmdUI);

@@ -21,6 +21,7 @@
 #include "../common/movie.h"
 #include "../common/nesvideos-piece.h"
 #include "../common/vbalua.h"
+#include "../common/OsdOverlay.h"
 #include "../filters/lcdfilter.h"
 #include "../version.h"
 #include "Dialogs/ram_search.h"
@@ -237,6 +238,13 @@ void systemRenderLua(u8 *data, int pitch)
 	//int pitch = ppl * (systemColorDepth / 8) + (systemColorDepth == 24 ? 0 : 4);
 
 	VBALuaGui(&data[(copyOffsetY + 1) * pitch + copyOffsetX * (systemColorDepth / 8)], pitch, screenW, screenH);
+
+	// The pad drawing is the frontend's own HUD, so it goes over the canvas a
+	// script painted rather than under it.  Both end up in the same buffer, so
+	// this is the one point every backend shares; see OsdOverlay.h for why it
+	// is not drawn after the filters.
+	osdDrawInputDisplay(&data[(copyOffsetY + 1) * pitch + copyOffsetX * (systemColorDepth / 8)], pitch, screenW, screenH);
+
 	VBALuaClearGui();
 }
 

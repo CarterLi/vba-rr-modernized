@@ -389,3 +389,15 @@ Cheats from database	金手指数据库
 Load &Database...	加载数据库(&D)...
 &Details...	详情(&D)...
 &Memory area:	内存区(&M)：
+Graphical Input	图形输入
+X and Y are percentages of the picture:	X、Y 是画面上的百分比：
+0% is the left/top edge, 100% the right/bottom one and 50% centres the pad. Width is in pixels of the picture in use (240 x 160 for GBA, 160 x 144 for GB).	0% 是左/上边缘，100% 是右/下边缘，50% 时整个图形居中。宽度以当前画面（GBA 240 x 160，GB 160 x 144）的像素为单位。
+Placement	位置
+X position (%):	X 位置 (%)：
+Y position (%):	Y 位置 (%)：
+Appearance	外观
+Width:	宽度：
+Outline:	描边：
+Opacity (%):	不透明度 (%)：
+The height follows from the width. Outline 0 removes the button edges.	高度由宽度决定。描边为 0 时按键没有边缘。
+Opacity is the alpha of an unpressed button: 25 is the faint wash, 100 is solid.	不透明度即未按下按键的实心程度：25 是默认的淡色，100 为实心。

@@ -1402,6 +1402,10 @@
 #define ID_TOOLS_EXTRACOUNTER           42413
 #define ID_TOOLS_EXTRACOUNTERRESET      42415
 #define ID_TOOLS_NEXTINPUTDISPLAY       42416
+// The pad drawing, as opposed to the text the two commands above show.
+#define ID_TOOLS_GRAPHICALINPUT         42423
+// Its position, size, outline and opacity (Dialogs/GraphicalInput.cpp).
+#define ID_TOOLS_GRAPHICALINPUTSETTINGS 42424
 #define ID_TOOLS_STATUSBAR              42422
 // Frame timeline editor (Tools > Movie).
 #define ID_TOOLS_VBMEDITOR              42470
@@ -1480,6 +1484,21 @@
 // The "Go to frame" caption had IDC_STATIC until the window became resizable;
 // it needs its own id to follow the right edge together with the box.
 #define IDC_VBM_GOTOLABEL               1532
+
+// Graphical input settings (see Dialogs/GraphicalInput.cpp).  Every field is a
+// number typed in or stepped with the up-down control next to it.
+#define IDD_PAD_SETTINGS                569
+#define IDC_PAD_X                       1540
+#define IDC_PAD_X_SPIN                  1541
+#define IDC_PAD_Y                       1542
+#define IDC_PAD_Y_SPIN                  1543
+#define IDC_PAD_WIDTH                   1544
+#define IDC_PAD_WIDTH_SPIN              1545
+#define IDC_PAD_OUTLINE                 1546
+#define IDC_PAD_OUTLINE_SPIN            1547
+#define IDC_PAD_OPACITY                 1548
+#define IDC_PAD_OPACITY_SPIN            1549
+#define IDC_PAD_RESET                   1550
 
 // Embedded 7z.dll (see 7zip/7zapi.cpp and the RCDATA entry in VBA.rc)
 #define IDR_SEVENZ_DLL                  310

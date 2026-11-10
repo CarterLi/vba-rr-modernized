@@ -33,6 +33,7 @@
 #include "../common/CheatSearch.h"
 #include "../gba/RTC.h"
 #include "../common/ImageWrite.h"
+#include "../common/OsdOverlay.h"
 #include "../common/SystemGlobals.h"
 #include "../common/Util.h"
 #include "../common/Text.h"
@@ -2890,6 +2891,26 @@ void VBA::loadSettings()
 	disableStatusMessage = regQueryDwordValue(_T("disableStatus"), 0) ? true : false;
 	statusBarHud			 = regQueryDwordValue(_T("statusBarHud"), 0) ? true : false;
 
+	// The graphical input display's place, size, outline and how solid it is
+	// (see common/OsdOverlay.h).  The place is a percentage of the picture
+	// rather than a pixel count, so it survives a switch between GBA and GB.  A
+	// missing value leaves the defaults alone, which are the corner and the
+	// size the pad was drawn at before it could be moved, so an existing
+	// config keeps looking exactly as it did.
+	//
+	// The opacity is stored under a name of its own because its meaning
+	// changed: it used to be a multiplier on the alphas the drawing was
+	// designed with, and is now the alpha of an idle button, so the old 100
+	// (the designed strength) would read as "solid" and paint over the game.
+	osdGraphicalInput = regQueryDwordValue(_T("hud_graphicalInput"), 0) ? true : false;
+	osdPadStyleDefaults(osdPadStyle);
+	osdPadStyle.xPercent = (int)regQueryDwordValue(_T("padStyleXPercent"), (DWORD)osdPadStyle.xPercent);
+	osdPadStyle.yPercent = (int)regQueryDwordValue(_T("padStyleYPercent"), (DWORD)osdPadStyle.yPercent);
+	osdPadStyle.width    = (int)regQueryDwordValue(_T("padStyleWidth"), (DWORD)osdPadStyle.width);
+	osdPadStyle.outline  = (int)regQueryDwordValue(_T("padStyleOutline"), (DWORD)osdPadStyle.outline);
+	osdPadStyle.opacity  = (int)regQueryDwordValue(_T("padStyleFillOpacity"), (DWORD)osdPadStyle.opacity);
+	osdPadStyleClamp(osdPadStyle);
+
 	// UI
 	windowPositionX = regQueryDwordValue(_T("windowX"), -32000);
 	windowPositionY = regQueryDwordValue(_T("windowY"), -32000);
@@ -3207,6 +3228,16 @@ void VBA::saveSettings()
 	regSetDwordValue(_T("nextInputDisplay"), nextInputDisplay);
 	regSetDwordValue(_T("disableStatus"), disableStatusMessage);
 	regSetDwordValue(_T("statusBarHud"), statusBarHud);
+
+	// The graphical input display: whether it is on, and how it is drawn.  The
+	// toggle is stored like the other HUDs (inputDisplay, statusBarHud), so the
+	// pad comes back on the next run once it has been switched on.
+	regSetDwordValue(_T("hud_graphicalInput"), osdGraphicalInput ? 1 : 0);
+	regSetDwordValue(_T("padStyleXPercent"), (DWORD)osdPadStyle.xPercent);
+	regSetDwordValue(_T("padStyleYPercent"), (DWORD)osdPadStyle.yPercent);
+	regSetDwordValue(_T("padStyleWidth"), (DWORD)osdPadStyle.width);
+	regSetDwordValue(_T("padStyleOutline"), (DWORD)osdPadStyle.outline);
+	regSetDwordValue(_T("padStyleFillOpacity"), (DWORD)osdPadStyle.opacity);
 
 	// UI
 	regSetDwordValue(_T("windowX"), windowPositionX);
