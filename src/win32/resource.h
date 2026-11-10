@@ -1499,6 +1499,8 @@
 #define IDC_PAD_OPACITY                 1548
 #define IDC_PAD_OPACITY_SPIN            1549
 #define IDC_PAD_RESET                   1550
+#define IDC_PAD_INPICTURE               1551
+#define IDC_PAD_ONSCREEN                1552
 
 // Embedded 7z.dll (see 7zip/7zapi.cpp and the RCDATA entry in VBA.rc)
 #define IDR_SEVENZ_DLL                  310

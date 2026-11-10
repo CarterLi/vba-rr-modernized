@@ -14,6 +14,7 @@
 #include "../gba/GBAGlobals.h"
 #include "../gb/gbGlobals.h"
 #include "../common/SystemGlobals.h"
+#include "../common/OsdOverlay.h"
 #include "../common/Text.h"
 #include "../version.h"
 
@@ -289,6 +290,16 @@ void GDIDisplay::render()
 
 	if (copied <= 0)
 		winlog(_T("GDI: StretchDIBits failed with %d, GetLastError %lu"), copied, GetLastError());
+
+	// The graphical input display, when it is placed on the screen rather than
+	// into the picture.  This renderer has no overlay texture, so the pad is
+	// blended onto the same context the picture was just stretched into.
+	if (osdPadOnScreen())
+	{
+		int picW = 0, picH = 0;
+		systemGetLCDResolution(picW, picH);
+		drawScreenPadOnDC((HDC)*dc, p.x, p.y, p2.x - p.x, p2.y - p.y, picW, picH);
+	}
 
 	// The status bar carries the messages while it is shown, so drawing them
 	// here as well would print every line twice.

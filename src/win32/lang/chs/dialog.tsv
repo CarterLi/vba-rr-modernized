@@ -401,3 +401,7 @@ Outline:	描边：
 Opacity (%):	不透明度 (%)：
 The height follows from the width. Outline 0 removes the button edges.	高度由宽度决定。描边为 0 时按键没有边缘。
 Opacity is the alpha of an unpressed button: 25 is the faint wash, 100 is solid.	不透明度即未按下按键的实心程度：25 是默认的淡色，100 为实心。
+Drawing	绘制位置
+In the picture	画面内
+On the screen	屏幕上
+On the screen stays smooth at any size, but is not recorded.	屏幕模式在任何缩放比例下都清晰，但不会录进录像文件。

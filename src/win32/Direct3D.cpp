@@ -625,7 +625,7 @@ void Direct3DDisplay::calculateVertices()
 
 void Direct3DDisplay::drawTextOverlay()
 {
-	if (textMethod != 2)
+	if (!screenOverlayWanted())
 		return;
 	if (pOverlayTexture == NULL || overlay.empty())
 		return;

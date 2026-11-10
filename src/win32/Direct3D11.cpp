@@ -2228,10 +2228,10 @@ void Direct3D11Display::render()
 	// The overlay follows the back buffer, so it is made with the swap chain and
 	// remade whenever the window changes size.  This covers a path that
 	// recreated one of them without the other.
-	if (textMethod == 2 && pOverlayTexture == NULL && backWidth > 0 && backHeight > 0)
+	if (screenOverlayWanted() && pOverlayTexture == NULL && backWidth > 0 && backHeight > 0)
 		createOverlayTarget(backWidth, backHeight);
 
-	if (textMethod == 2)
+	if (screenOverlayWanted())
 	{
 		// The on screen display is the one path whose behaviour depends on the
 		// backend, so the trace log says which branch was taken, once per

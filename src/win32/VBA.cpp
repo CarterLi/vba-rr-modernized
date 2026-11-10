@@ -2909,6 +2909,7 @@ void VBA::loadSettings()
 	osdPadStyle.width    = (int)regQueryDwordValue(_T("padStyleWidth"), (DWORD)osdPadStyle.width);
 	osdPadStyle.outline  = (int)regQueryDwordValue(_T("padStyleOutline"), (DWORD)osdPadStyle.outline);
 	osdPadStyle.opacity  = (int)regQueryDwordValue(_T("padStyleFillOpacity"), (DWORD)osdPadStyle.opacity);
+	osdPadStyle.screen   = (int)regQueryDwordValue(_T("padStyleScreen"), (DWORD)osdPadStyle.screen);
 	osdPadStyleClamp(osdPadStyle);
 
 	// UI
@@ -3238,6 +3239,7 @@ void VBA::saveSettings()
 	regSetDwordValue(_T("padStyleWidth"), (DWORD)osdPadStyle.width);
 	regSetDwordValue(_T("padStyleOutline"), (DWORD)osdPadStyle.outline);
 	regSetDwordValue(_T("padStyleFillOpacity"), (DWORD)osdPadStyle.opacity);
+	regSetDwordValue(_T("padStyleScreen"), (DWORD)osdPadStyle.screen);
 
 	// UI
 	regSetDwordValue(_T("windowX"), windowPositionX);

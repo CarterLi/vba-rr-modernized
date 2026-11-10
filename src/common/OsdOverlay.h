@@ -59,6 +59,7 @@ struct OsdPadStyle
 	int width;    // pixels of the picture; 92 is the designed size
 	int outline;  // 1 is the designed stroke
 	int opacity;  // percent, 0..100: alpha of an idle button
+	int screen;   // 0 = into the picture, 1 = on the screen
 };
 
 extern OsdPadStyle osdPadStyle;
@@ -75,9 +76,41 @@ void osdPadStyleClamp(OsdPadStyle &style);
 // Draws the pad over the frame.  `data` points at the first pixel of the
 // emulator's picture - the same buffer and pitch systemRenderLua() is handed -
 // and `width`/`height` are its size in pixels.  Does nothing when the display
-// is turned off, when the ROM is not running, or when the depth is one the
-// pixel reader does not know (which is only possible if a backend sets
-// systemColorDepth to something other than 16, 24 or 32).
+// is turned off, when the ROM is not running, when the pad was moved to the
+// screen (see osdPadOnScreen()), or when the depth is one the pixel reader does
+// not know (which is only possible if a backend sets systemColorDepth to
+// something other than 16, 24 or 32).
 void osdDrawInputDisplay(uint8 *data, int pitch, int width, int height);
+
+// True when the pad is turned on and asked to be drawn on the screen rather
+// than into the picture.  Those two placements differ in exactly one way that
+// matters: a pad drawn into the picture is a handful of emulated pixels blown
+// up with the rest of the game, so at the smaller width settings it arrives on
+// the monitor as blocks; one drawn on the screen is laid out in window pixels
+// and stays smooth at every size.  The cost is the same one the "On Screen"
+// text mode pays: it is not part of the emulated picture, so it does not reach
+// an AVI dump.
+bool osdPadOnScreen();
+
+// Draws the pad into an overlay layer instead of into the picture: `bgra` is a
+// top-down 32bpp buffer - the DIB every backend already keeps for the On
+// Screen text - and `destX/Y/W/H` is where the picture sits in it, with
+// `picW/picH` the emulated picture's own size.  The style's percentages and its
+// width are in emulated pixels, so destW/picW is what turns them into window
+// pixels: the pad ends up the same apparent size as the in-picture drawing, only
+// resolved at the window's resolution rather than the picture's.
+//
+// The buffer is composited, not overwritten: callers clear it first and may
+// draw other things into it as well.
+void osdDrawInputDisplayOverlay(uint8 *bgra, int pitch, int width, int height,
+                                int destX, int destY, int destW, int destH,
+                                int picW, int picH);
+
+// Where osdDrawInputDisplayOverlay() puts the pad, i.e. the rectangle it paints
+// in the same coordinates `destX/Y` are given in.  False when the pad is off,
+// on the picture, or too small to draw.  The renderers that composite the
+// overlay themselves need this to blit only the part that changed.
+bool osdScreenPadRect(int destX, int destY, int destW, int destH, int picW, int picH,
+                      int *x, int *y, int *w, int *h);
 
 #endif // VBA_OSD_OVERLAY_H

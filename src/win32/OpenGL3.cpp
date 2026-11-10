@@ -2944,7 +2944,7 @@ void OpenGL33Display::render()
 	else
 		drawQuad(source, 0.0f, 0.0f, 1.0f, 1.0f, flip, false);
 
-	if (textMethod == 2)
+	if (screenOverlayWanted())
 		drawOverlay();
 
 	if (wglSwapIntervalEXT != NULL)

@@ -372,7 +372,7 @@ void OpenGLDisplay::render()
 	// picture is presented through a flip swap chain and what the desktop
 	// composes is that swap chain - not the surface GDI would be writing to.
 	// The glyphs are still GDI's; only the last step belongs to the renderer.
-	if (textMethod == 2)
+	if (screenOverlayWanted())
 		drawOverlay();
 
 	CDC *dc = theApp.winRenderWnd()->GetDC();

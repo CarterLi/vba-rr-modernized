@@ -2804,7 +2804,7 @@ bool WgpuDisplay::drawAndPresent(bool clearOnly)
 	// What is left to draw on the back buffer is the on screen display, over
 	// the picture the chain made.  With the chain in place and nothing to put
 	// over it, no pass is opened at all.
-	bool overlayPass = !direct || textMethod == 2;
+	bool overlayPass = !direct || screenOverlayWanted();
 
 	WGPURenderPassEncoder pass = NULL;
 
@@ -2849,10 +2849,10 @@ bool WgpuDisplay::drawAndPresent(bool clearOnly)
 		// The overlay follows the back buffer, so it is made with the surface
 		// and remade whenever the window changes size.  This covers a path
 		// that recreated one of them without the other, like the D3D11 renderer.
-		if (textMethod == 2 && overlayGroup == NULL && backWidth > 0 && backHeight > 0)
+		if (screenOverlayWanted() && overlayGroup == NULL && backWidth > 0 && backHeight > 0)
 			makeOverlayTexture(backWidth, backHeight);
 
-		if (textMethod == 2)
+		if (screenOverlayWanted())
 		{
 			// The on screen display is the one path whose behaviour depends on
 			// the backend, so the trace log says which state it was in, once

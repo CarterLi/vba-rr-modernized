@@ -65,7 +65,15 @@ BOOL CGraphicalInputDlg::OnInitDialog()
 	setField(IDC_PAD_OUTLINE, IDC_PAD_OUTLINE_SPIN, style.outline, OUTLINE_MIN, OUTLINE_MAX);
 	setField(IDC_PAD_OPACITY, IDC_PAD_OPACITY_SPIN, style.opacity, OPACITY_MIN, OPACITY_MAX);
 
+	setPlacement(style.screen);
+
 	return TRUE;
+}
+
+void CGraphicalInputDlg::setPlacement(int screen)
+{
+	CheckRadioButton(IDC_PAD_INPICTURE, IDC_PAD_ONSCREEN,
+	                 screen ? IDC_PAD_ONSCREEN : IDC_PAD_INPICTURE);
 }
 
 void CGraphicalInputDlg::setField(int edit, int spin, int value, int low, int high)
@@ -102,6 +110,7 @@ void CGraphicalInputDlg::OnOk()
 	style.width    = getField(IDC_PAD_WIDTH, style.width);
 	style.outline  = getField(IDC_PAD_OUTLINE, style.outline);
 	style.opacity  = getField(IDC_PAD_OPACITY, style.opacity);
+	style.screen   = (IsDlgButtonChecked(IDC_PAD_ONSCREEN) == BST_CHECKED) ? 1 : 0;
 
 	// A hand-typed number can be anything; the drawing only knows these ranges.
 	osdPadStyleClamp(style);
@@ -122,4 +131,6 @@ void CGraphicalInputDlg::OnReset()
 	setField(IDC_PAD_WIDTH, IDC_PAD_WIDTH_SPIN, style.width, WIDTH_MIN, WIDTH_MAX);
 	setField(IDC_PAD_OUTLINE, IDC_PAD_OUTLINE_SPIN, style.outline, OUTLINE_MIN, OUTLINE_MAX);
 	setField(IDC_PAD_OPACITY, IDC_PAD_OPACITY_SPIN, style.opacity, OPACITY_MIN, OPACITY_MAX);
+
+	setPlacement(style.screen);
 }

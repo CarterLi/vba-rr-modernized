@@ -5,7 +5,92 @@
 #include "TextOverlay.h"
 #include "VBA.h"
 
+#include "../common/OsdOverlay.h"
+#include "../common/System.h"
+#include "../common/SystemGlobals.h"
 #include "../common/Text.h"
+#include "../common/inputGlobal.h"
+
+#pragma comment(lib, "msimg32.lib")
+
+bool screenOverlayWanted()
+{
+	return textMethod == 2 || osdPadOnScreen();
+}
+
+// GDI's AlphaBlend takes the colour channels premultiplied by alpha, while the
+// drawing produces straight alpha - the same form a texture upload wants, and
+// the reason this conversion is not done in common/OsdOverlay.cpp.
+static void premultiply(void *bits, int pixels)
+{
+	unsigned char *p = (unsigned char *)bits;
+	for (int i = 0; i < pixels; i++, p += 4)
+	{
+		const int a = p[3];
+		if (a == 255)
+			continue;
+		p[0] = (unsigned char)(p[0] * a / 255);
+		p[1] = (unsigned char)(p[1] * a / 255);
+		p[2] = (unsigned char)(p[2] * a / 255);
+	}
+}
+
+void drawScreenPadOnDC(HDC dc, int destX, int destY, int destW, int destH, int picW, int picH)
+{
+	if (dc == NULL)
+		return;
+
+	int x = 0, y = 0, w = 0, h = 0;
+	if (!osdScreenPadRect(destX, destY, destW, destH, picW, picH, &x, &y, &w, &h))
+		return;
+
+	// A pixel of margin on each side so the pad's own outline is not cut in
+	// half by the edge of the little bitmap it is drawn into.
+	const int mw = w + 2;
+	const int mh = h + 2;
+
+	BITMAPINFO bmi;
+	ZeroMemory(&bmi, sizeof(bmi));
+	bmi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
+	bmi.bmiHeader.biWidth       = mw;
+	bmi.bmiHeader.biHeight      = -mh; // top-down
+	bmi.bmiHeader.biPlanes      = 1;
+	bmi.bmiHeader.biBitCount    = 32;
+	bmi.bmiHeader.biCompression = BI_RGB;
+
+	HDC memDC = CreateCompatibleDC(dc);
+	if (memDC == NULL)
+		return;
+
+	void *bits = NULL;
+	HBITMAP dib = CreateDIBSection(memDC, &bmi, DIB_RGB_COLORS, &bits, NULL, 0);
+	if (dib == NULL || bits == NULL)
+	{
+		if (dib != NULL)
+			DeleteObject(dib);
+		DeleteDC(memDC);
+		return;
+	}
+
+	HGDIOBJ old = SelectObject(memDC, dib);
+	memset(bits, 0, (size_t)mw * (size_t)mh * 4);
+
+	osdDrawInputDisplayOverlay((unsigned char *)bits, mw * 4, mw, mh,
+	                           1, 1, destW, destH, picW, picH);
+	premultiply(bits, mw * mh);
+
+	BLENDFUNCTION bf;
+	bf.BlendOp             = AC_SRC_OVER;
+	bf.BlendFlags          = 0;
+	bf.SourceConstantAlpha = 255;
+	bf.AlphaFormat         = AC_SRC_ALPHA;
+
+	AlphaBlend(dc, x - 1, y - 1, mw, mh, memDC, 0, 0, mw, mh, bf);
+
+	SelectObject(memDC, old);
+	DeleteObject(dib);
+	DeleteDC(memDC);
+}
 
 static COLORREF overlayTextColor(int index)
 {
@@ -69,6 +154,7 @@ TextOverlay::TextOverlay()
 	contentChanged = false;
 	haveSignature  = false;
 	lastSignature  = 0;
+	padDrawn       = false;
 }
 
 TextOverlay::~TextOverlay()
@@ -101,6 +187,7 @@ void TextOverlay::destroy()
 	contentChanged = false;
 	haveSignature  = false;
 	lastSignature  = 0;
+	padDrawn       = false;
 }
 
 bool TextOverlay::create(int width, int height)
@@ -304,8 +391,66 @@ static unsigned int hashSlot(unsigned int hash, int slot, const CString &text)
 	return (hash ^ 0x7fu) * 16777619u;
 }
 
+// The pad's part of the signature: which buttons are held, and how the pad is
+// drawn.  A game pressing A changes this, so the pad is redrawn far more often
+// than the messages are - which is why the two share a signature instead of
+// each keeping its own layer.
+static unsigned int hashPad(unsigned int hash)
+{
+	const OsdPadStyle &style = osdPadStyle;
+	const int pad			 = systemGetDefaultJoypad();
+
+	const u32 values[] = {
+		joypadButtons[pad],
+		systemGetJoypadButtons(pad),
+		(u32)style.xPercent,
+		(u32)style.yPercent,
+		(u32)style.width,
+		(u32)style.outline,
+		(u32)style.opacity
+	};
+
+	for (int i = 0; i < (int)(sizeof(values) / sizeof(values[0])); i++)
+		hash = (hash ^ values[i]) * 16777619u;
+
+	return hash;
+}
+
+// The graphical input display, when the settings put it on the screen instead
+// of into the picture.  The layer is window sized, so the picture has to be
+// located in it: the emulator's destination rectangle is in screen coordinates
+// and the overlay's are the client area's, which is the same thing once the
+// window's own origin is taken off.
+void TextOverlay::drawPad()
+{
+	CWnd *wnd = theApp.winRenderWnd();
+	if (wnd == NULL)
+		return;
+
+	int picW = 0, picH = 0;
+	systemGetLCDResolution(picW, picH);
+	if (picW <= 0 || picH <= 0)
+		return;
+
+	POINT origin;
+	origin.x = theApp.dest.left;
+	origin.y = theApp.dest.top;
+	wnd->ScreenToClient(&origin);
+
+	const int destW = theApp.dest.right - theApp.dest.left;
+	const int destH = theApp.dest.bottom - theApp.dest.top;
+
+	osdDrawInputDisplayOverlay((unsigned char *)dibBits, overlayPitch, overlayWidth, overlayHeight,
+	                           origin.x, origin.y, destW, destH, picW, picH);
+}
+
 int TextOverlay::usedTop() const
 {
+	// The pad can be anywhere on the window, so while it is drawn there is no
+	// band the upload can be limited to.
+	if (padDrawn)
+		return 0;
+
 	// One row per slot, counted up from the bottom, and the outline reaches a
 	// few pixels above its row at larger scales.  The bottom margin moves the
 	// whole block, so it moves the first painted row too.
@@ -325,22 +470,17 @@ bool TextOverlay::update()
 	if (dc == NULL || dibBits == NULL)
 		return false;
 
-	// The status bar owns the messages while it is showing.  Dropping the
-	// signature makes the first update after it is switched off rebuild the
-	// DIB instead of reusing whatever it held before.
-	if (theApp.statusBarActive())
-	{
-		anyVisible     = false;
-		contentChanged = false;
-		haveSignature  = false;
-		return false;
-	}
+	// The pad is not a message: the status bar hiding the messages does not
+	// hide it, and it can be the only thing in the layer.
+	const bool padOn		   = osdPadOnScreen();
+	const bool messagesAllowed = !theApp.statusBarActive();
 
-	// Which slots are still visible, and what they say, is all the overlay is
-	// made of, so a signature of that says whether the DIB already holds the
-	// right picture.  While it does, nothing is rendered: the DIB is the size
-	// of the window and update() walks it twice, which is a few million pixels
-	// a frame for a picture that does not change between messages.
+	// Which slots are still visible, and what they say, is all the messages part
+	// of the overlay is made of, so a signature of that plus the pad's state says
+	// whether the DIB already holds the right picture.  While it does, nothing is
+	// rendered: the DIB is the size of the window and update() walks it twice,
+	// which is a few million pixels a frame for a picture that only changes when
+	// a button does.
 	bool visible[SCREEN_MESSAGE_SLOTS];
 	unsigned int signature = 2166136261u; // FNV-1a
 	int  visibleCount = 0;
@@ -349,7 +489,7 @@ bool TextOverlay::update()
 	{
 		visible[slot] = false;
 
-		if (!theApp.screenMessage[slot])
+		if (!messagesAllowed || !theApp.screenMessage[slot])
 			continue;
 
 		if ((theApp.screenMessageDuration[slot] < 0 ||
@@ -376,10 +516,14 @@ bool TextOverlay::update()
 	for (int i = 0; i < theApp.screenTextFont.GetLength(); i++)
 		signature = (signature ^ (unsigned int)(unsigned short)theApp.screenTextFont[i]) * 16777619u;
 
-	anyVisible     = visibleCount > 0;
+	if (padOn)
+		signature = hashPad(signature);
+
+	anyVisible	   = visibleCount > 0;
+	padDrawn	   = padOn;
 	contentChanged = false;
 
-	if (!anyVisible)
+	if (!anyVisible && !padOn)
 	{
 		// Nothing to show.  The caller stops drawing the overlay, so the DIB
 		// may keep what it has until the next message fills it again.
@@ -391,9 +535,14 @@ bool TextOverlay::update()
 	if (haveSignature && signature == lastSignature)
 		return true;
 
-	// Clear to transparent; drawSlot() writes the text pixels and their alpha.
+	// Clear to transparent.  Everything below writes pixels and their alpha.
 	for (int y = 0; y < overlayHeight; y++)
 		memset((unsigned char *)dibBits + (size_t)y * overlayPitch, 0, (size_t)overlayPitch);
+
+	// The pad goes down first so a message, which is what the user is reading,
+	// stays on top of it.
+	if (padOn)
+		drawPad();
 
 	HFONT font = createScreenTextFont();
 	HGDIOBJ oldFont = NULL;

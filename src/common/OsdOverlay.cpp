@@ -18,7 +18,7 @@
 
 bool osdGraphicalInput = false;
 
-OsdPadStyle osdPadStyle = { 98, 98, 92, 1, 25 };
+OsdPadStyle osdPadStyle = { 98, 98, 92, 1, 25, 0 };
 
 namespace {
 
@@ -44,6 +44,11 @@ struct Target
 	int	   width;
 	int	   height;
 	int	   bytesPerPixel;
+
+	// Set for the on screen overlay layer: 32bpp BGRA with straight alpha,
+	// composited over whatever is already in the buffer instead of replacing
+	// the pixels of an opaque picture.
+	bool straightAlpha;
 
 	uint8 *at(int x, int y) const
 	{
@@ -128,10 +133,38 @@ void writePixel(uint8 *p, const Colour &c)
 	}
 }
 
-void blendAt(uint8 *p, const Colour &src, int alpha)
+// Straight alpha over, for the overlay layer.  That buffer starts out fully
+// transparent, so a shape cannot replace what is under it: two buttons whose
+// washes overlap have to add up rather than the later one cutting a hole in the
+// former.  The channels are in the DIB's order, which is B, G, R, A.
+void blendOver(uint8 *p, const Colour &src, int alpha)
+{
+	const int dstA = p[3];
+	const int keep = 255 - alpha;
+	const int outA = alpha + dstA * keep / 255;
+
+	if (outA <= 0)
+	{
+		p[3] = 0;
+		return;
+	}
+
+	p[0] = (uint8)((src.b * alpha + p[0] * dstA * keep / 255) / outA);
+	p[1] = (uint8)((src.g * alpha + p[1] * dstA * keep / 255) / outA);
+	p[2] = (uint8)((src.r * alpha + p[2] * dstA * keep / 255) / outA);
+	p[3] = (uint8)outA;
+}
+
+void blendAt(const Target &t, uint8 *p, const Colour &src, int alpha)
 {
 	if (alpha <= 0)
 		return;
+
+	if (t.straightAlpha)
+	{
+		blendOver(p, src, alpha);
+		return;
+	}
 
 	if (alpha >= 255)
 	{
@@ -241,7 +274,11 @@ int placePercent(int percent, int extent, int size)
 	return (int)lround(percent * room / 100.0);
 }
 
-PadLayout layoutPad(const OsdPadStyle &style, int width, int height)
+// `zoom` is how many window pixels one emulated pixel is worth.  Drawing into
+// the picture passes 1, so the width comes out as the style asks for; the on
+// screen placement passes the picture's scale, which is what turns the same
+// style into the same apparent size at the window's resolution.
+PadLayout layoutPadZoom(const OsdPadStyle &style, int width, int height, double zoom)
 {
 	PadLayout out = { 1.0, 0, 0, 0, 0 };
 
@@ -249,7 +286,7 @@ PadLayout layoutPad(const OsdPadStyle &style, int width, int height)
 	// width is what the user picked; it is only reduced when the picture
 	// cannot hold it, which happens when a size chosen on a GBA game is used
 	// on a GB one.
-	double s = style.width / (double)PAD_W;
+	double s = style.width * zoom / (double)PAD_W;
 	if (PAD_W * s > width)
 		s = width / (double)PAD_W;
 	if (PAD_H * s > height)
@@ -259,13 +296,21 @@ PadLayout layoutPad(const OsdPadStyle &style, int width, int height)
 	out.w	  = (int)lround(PAD_W * s);
 	out.h	  = (int)lround(PAD_H * s);
 
-	if (out.w < OSD_PAD_MIN_WIDTH || out.h < 1 || out.w > width || out.h > height)
+	// A pad that does not fit at all is no pad; the callers decide the smallest
+	// one worth drawing, which is a different number on the picture (emulated
+	// pixels) and on the screen (window pixels).
+	if (out.w < 1 || out.h < 1 || out.w > width || out.h > height)
 		return out;
 
 	out.x = placePercent(style.xPercent, width, out.w);
 	out.y = placePercent(style.yPercent, height, out.h);
 
 	return out;
+}
+
+PadLayout layoutPad(const OsdPadStyle &style, int width, int height)
+{
+	return layoutPadZoom(style, width, height, 1.0);
 }
 
 void fillRoundRect(const Target &t, double x, double y, double w, double h, double radius,
@@ -305,7 +350,7 @@ void fillRoundRect(const Target &t, double x, double y, double w, double h, doub
 			}
 
 			if (hits)
-				blendAt(t.at(px, py), c, alpha * hits / 4);
+				blendAt(t, t.at(px, py), c, alpha * hits / 4);
 		}
 	}
 }
@@ -362,7 +407,7 @@ void strokeRoundRect(const Target &t, double x, double y, double w, double h, do
 			}
 
 			if (hits)
-				blendAt(t.at(px, py), c, alpha * hits / 4);
+				blendAt(t, t.at(px, py), c, alpha * hits / 4);
 		}
 	}
 }
@@ -412,7 +457,7 @@ void strokeCircle(const Target &t, double cx, double cy, double radius, double l
 			}
 
 			if (hits)
-				blendAt(t.at(px, py), c, alpha * hits / 4);
+				blendAt(t, t.at(px, py), c, alpha * hits / 4);
 		}
 	}
 }
@@ -453,7 +498,7 @@ void fillCircle(const Target &t, double cx, double cy, double radius, const Colo
 			}
 
 			if (hits)
-				blendAt(t.at(px, py), c, alpha * hits / 4);
+				blendAt(t, t.at(px, py), c, alpha * hits / 4);
 		}
 	}
 }
@@ -522,7 +567,7 @@ void strokeCross(const Target &t, double cx, double cy, double span, double arm,
 			}
 
 			if (hits)
-				blendAt(t.at(px, py), c, alpha * hits / 4);
+				blendAt(t, t.at(px, py), c, alpha * hits / 4);
 		}
 	}
 }
@@ -620,35 +665,11 @@ void drawRoundButton(const Target &t, double cx, double cy, double radius, Press
 
 } // namespace
 
-void osdDrawInputDisplay(uint8 *data, int pitch, int width, int height)
+// The drawing itself: one set of shapes in design units, mapped onto whichever
+// target is handed in.  Both placements call it - the picture, and the on
+// screen overlay - so the pad cannot end up as two different drawings.
+static void drawPad(const Target &t, const OsdPadStyle &style, const PadLayout &layout)
 {
-	if (!osdGraphicalInput)
-		return;
-
-	if (!data || !systemIsEmulating())
-		return;
-
-	if (systemColorDepth != 16 && systemColorDepth != 24 && systemColorDepth != 32)
-		return;
-
-	Target t;
-	t.data		  = data;
-	t.pitch		  = pitch;
-	t.width		  = width;
-	t.height	  = height;
-	t.bytesPerPixel = systemColorDepth / 8;
-
-	OsdPadStyle style = osdPadStyle;
-	osdPadStyleClamp(style);
-
-	// The percentages are turned into pixels here, against the picture this
-	// frame is being drawn into, so the same setting lands in the same relative
-	// place on a 240x160 GBA picture and a 160x144 GB one.
-	const PadLayout layout = layoutPad(style, width, height);
-
-	if (layout.w < OSD_PAD_MIN_WIDTH || layout.h < 1)
-		return;
-
 	// What the user is holding, and what the game receives.  The latter has to
 	// come from systemGetJoypadButtons() rather than systemGetJoypad(): the
 	// cores put their speedup/capture/gameshark flags through the same global
@@ -742,6 +763,118 @@ void osdDrawInputDisplay(uint8 *data, int pitch, int width, int height)
 	           stateFor(userPad, gamePad, BUTTON_MASK_START), lineWidth, opacity);
 }
 
+bool osdPadOnScreen()
+{
+	return osdGraphicalInput && osdPadStyle.screen != 0;
+}
+
+void osdDrawInputDisplay(uint8 *data, int pitch, int width, int height)
+{
+	if (!osdGraphicalInput)
+		return;
+
+	// The other placement draws into the overlay layer instead.
+	if (osdPadStyle.screen)
+		return;
+
+	if (!data || !systemIsEmulating())
+		return;
+
+	if (systemColorDepth != 16 && systemColorDepth != 24 && systemColorDepth != 32)
+		return;
+
+	Target t;
+	t.data		  = data;
+	t.pitch		  = pitch;
+	t.width		  = width;
+	t.height	  = height;
+	t.bytesPerPixel = systemColorDepth / 8;
+	t.straightAlpha = false;
+
+	OsdPadStyle style = osdPadStyle;
+	osdPadStyleClamp(style);
+
+	// The percentages are turned into pixels here, against the picture this
+	// frame is being drawn into, so the same setting lands in the same relative
+	// place on a 240x160 GBA picture and a 160x144 GB one.
+	const PadLayout layout = layoutPad(style, width, height);
+
+	if (layout.w < OSD_PAD_MIN_WIDTH || layout.h < 1)
+		return;
+
+	drawPad(t, style, layout);
+}
+
+bool osdScreenPadRect(int destX, int destY, int destW, int destH, int picW, int picH,
+                      int *x, int *y, int *w, int *h)
+{
+	if (!osdPadOnScreen() || destW <= 0 || destH <= 0 || picW <= 0 || picH <= 0)
+		return false;
+
+	OsdPadStyle style = osdPadStyle;
+	osdPadStyleClamp(style);
+
+	const PadLayout layout = layoutPadZoom(style, destW, destH, destW / (double)picW);
+
+	if (layout.w < 1 || layout.h < 1)
+		return false;
+
+	if (x != NULL)
+		*x = destX + layout.x;
+	if (y != NULL)
+		*y = destY + layout.y;
+	if (w != NULL)
+		*w = layout.w;
+	if (h != NULL)
+		*h = layout.h;
+
+	return true;
+}
+
+void osdDrawInputDisplayOverlay(uint8 *bgra, int pitch, int width, int height,
+                                int destX, int destY, int destW, int destH,
+                                int picW, int picH)
+{
+	if (!osdPadOnScreen())
+		return;
+
+	if (!bgra || width <= 0 || height <= 0)
+		return;
+
+	if (destW <= 0 || destH <= 0 || picW <= 0 || picH <= 0)
+		return;
+
+	if (!systemIsEmulating())
+		return;
+
+	OsdPadStyle style = osdPadStyle;
+	osdPadStyleClamp(style);
+
+	// One emulated pixel is destW/picW window pixels here, which is what keeps
+	// the pad the same apparent size as the picture it is drawn over - the
+	// difference is only that the shapes are resolved on the window's grid
+	// instead of the 240x160 one.
+	const double zoom = destW / (double)picW;
+
+	PadLayout layout = layoutPadZoom(style, destW, destH, zoom);
+
+	if (layout.w < 1 || layout.h < 1)
+		return;
+
+	layout.x += destX;
+	layout.y += destY;
+
+	Target t;
+	t.data		  = bgra;
+	t.pitch		  = pitch;
+	t.width		  = width;
+	t.height	  = height;
+	t.bytesPerPixel = 4;
+	t.straightAlpha = true;
+
+	drawPad(t, style, layout);
+}
+
 void osdPadStyleDefaults(OsdPadStyle &style)
 {
 	// Bottom right corner.  98 rather than 100 leaves the box's own outline a
@@ -752,6 +885,7 @@ void osdPadStyleDefaults(OsdPadStyle &style)
 	style.width	   = PAD_W;
 	style.outline  = 1;
 	style.opacity  = OSD_PAD_DESIGN_OPACITY;
+	style.screen   = 0;
 }
 
 void osdPadStyleClamp(OsdPadStyle &style)
@@ -770,6 +904,9 @@ void osdPadStyleClamp(OsdPadStyle &style)
 		style.opacity = 0;
 	if (style.opacity > 100)
 		style.opacity = 100;
+
+	if (style.screen != 0)
+		style.screen = 1;
 
 	// Any percentage is a place on the picture, so there is nothing to pull
 	// back into view: out of range simply means the ends of the travel.

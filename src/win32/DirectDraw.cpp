@@ -14,6 +14,7 @@
 
 #include "../common/System.h"
 #include "../common/SystemGlobals.h"
+#include "../common/OsdOverlay.h"
 #include "../gba/GBAGlobals.h"
 #include "../gb/gbGlobals.h"
 #include "../common/Text.h"
@@ -616,6 +617,24 @@ void DirectDrawDisplay::render()
 	}
 	else if (theApp.ddrawDebug)
 		winlog(_T("Error during unlock: %08x\n"), hret);
+
+	// The graphical input display, when it is placed on the screen rather than
+	// into the picture.  There is no overlay texture here, so the pad is
+	// blended onto the primary surface through its device context, the same way
+	// the messages below are drawn.
+	if (osdPadOnScreen())
+	{
+		HDC hdc;
+		if (ddsPrimary->GetDC(&hdc) == DD_OK)
+		{
+			int picW = 0, picH = 0;
+			systemGetLCDResolution(picW, picH);
+			drawScreenPadOnDC(hdc, theApp.dest.left, theApp.dest.top,
+			                  theApp.dest.right - theApp.dest.left,
+			                  theApp.dest.bottom - theApp.dest.top, picW, picH);
+			ddsPrimary->ReleaseDC(hdc);
+		}
+	}
 
 	bool textMessageStarted = false;
 

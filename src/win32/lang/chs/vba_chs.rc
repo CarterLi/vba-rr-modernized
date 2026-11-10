@@ -39,7 +39,7 @@ LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
 // resources and may be missing strings, controls or whole dialogs.  An
 // unchanged vba.rc keeps the value, so the version changes only when the
 // English resources do.
-#define VBA_L10N_VERSION "1d1217e6444c5241181ff78d54c69aa1b4a54d5a765ae4bad60a9ff028cf9319"
+#define VBA_L10N_VERSION "d65af6a2b3748690f9e5d032166792d0a1fc225ad4d9e44088f261f2fd2958a2"
 
 // The About box shows the application icon; its dialog template lives here,
 // so the icon has to be here too or the control comes up empty.
@@ -1242,7 +1242,7 @@ BEGIN
     CONTROL         "",IDC_TEXT_MARGIN_BOTTOM_SPIN,"msctls_updown32",UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ARROWKEYS | UDS_NOTHOUSANDS,115,179,10,12
 END
 
-IDD_PAD_SETTINGS DIALOGEX 0, 0, 210, 200
+IDD_PAD_SETTINGS DIALOGEX 0, 0, 210, 266
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "图形输入"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
@@ -1268,9 +1268,13 @@ BEGIN
     CONTROL         "",IDC_PAD_OPACITY_SPIN,"msctls_updown32",UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ARROWKEYS | UDS_NOTHOUSANDS,131,133,10,12
     LTEXT           "高度由宽度决定。描边为 0 时按键没有边缘。",IDC_STATIC,7,150,196,16
     LTEXT           "不透明度即未按下按键的实心程度：25 是默认的淡色，100 为实心。",IDC_STATIC,7,166,196,16
-    PUSHBUTTON      "重置",IDC_PAD_RESET,7,184,50,14
-    DEFPUSHBUTTON   "确定",IDOK,100,184,50,14
-    PUSHBUTTON      "取消",IDCANCEL,153,184,50,14
+    GROUPBOX        "绘制位置",IDC_STATIC,7,184,196,32
+    CONTROL         "画面内",IDC_PAD_INPICTURE,"Button",BS_AUTORADIOBUTTON | WS_GROUP,13,196,80,10
+    CONTROL         "屏幕上",IDC_PAD_ONSCREEN,"Button",BS_AUTORADIOBUTTON,110,196,80,10
+    LTEXT           "屏幕模式在任何缩放比例下都清晰，但不会录进录像文件。",IDC_STATIC,7,220,196,16
+    PUSHBUTTON      "重置",IDC_PAD_RESET,7,246,50,14
+    DEFPUSHBUTTON   "确定",IDOK,100,246,50,14
+    PUSHBUTTON      "取消",IDCANCEL,153,246,50,14
 END
 
 IDD_LUA DIALOGEX 0, 0, 270, 150

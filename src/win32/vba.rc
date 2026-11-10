@@ -1470,7 +1470,7 @@ END
 // setting lands in the same relative place on GBA and on GB.  Opacity is the
 // alpha of an unpressed button: 25 is the faint wash the pad is drawn at by
 // default, 100 makes the buttons solid.
-IDD_PAD_SETTINGS DIALOGEX 0, 0, 210, 200
+IDD_PAD_SETTINGS DIALOGEX 0, 0, 210, 266
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Graphical Input"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
@@ -1496,9 +1496,13 @@ BEGIN
     CONTROL         "",IDC_PAD_OPACITY_SPIN,"msctls_updown32",UDS_ALIGNRIGHT | UDS_AUTOBUDDY | UDS_SETBUDDYINT | UDS_ARROWKEYS | UDS_NOTHOUSANDS,131,133,10,12
     LTEXT           "The height follows from the width. Outline 0 removes the button edges.",IDC_STATIC,7,150,196,16
     LTEXT           "Opacity is the alpha of an unpressed button: 25 is the faint wash, 100 is solid.",IDC_STATIC,7,166,196,16
-    PUSHBUTTON      "Reset",IDC_PAD_RESET,7,184,50,14
-    DEFPUSHBUTTON   "OK",IDOK,100,184,50,14
-    PUSHBUTTON      "Cancel",IDCANCEL,153,184,50,14
+    GROUPBOX        "Drawing",IDC_STATIC,7,184,196,32
+    CONTROL         "In the picture",IDC_PAD_INPICTURE,"Button",BS_AUTORADIOBUTTON | WS_GROUP,13,196,80,10
+    CONTROL         "On the screen",IDC_PAD_ONSCREEN,"Button",BS_AUTORADIOBUTTON,110,196,80,10
+    LTEXT           "On the screen stays smooth at any size, but is not recorded.",IDC_STATIC,7,220,196,16
+    PUSHBUTTON      "Reset",IDC_PAD_RESET,7,246,50,14
+    DEFPUSHBUTTON   "OK",IDOK,100,246,50,14
+    PUSHBUTTON      "Cancel",IDCANCEL,153,246,50,14
 END
 
 IDD_LUA DIALOGEX 0, 0, 270, 150

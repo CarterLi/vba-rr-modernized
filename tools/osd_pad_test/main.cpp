@@ -133,6 +133,92 @@ unsigned pixelAt(int x, int y)
 	return *(const unsigned *)(g_buffer.data() + (size_t)y * PITCH + (size_t)x * 4);
 }
 
+void setPicture(int w, int h);
+
+// One window-sized picture of a 240x160 game shown at 4x, with the pad drawn
+// either into the picture - where it is blown up with the game and turns into
+// blocks - or on the screen, where it is rasterised at the window's resolution.
+// The two files are what the setting is for; look at them side by side.
+void renderWindow(const char *path, bool onScreen)
+{
+	const int picW = 240, picH = 160;
+	const int zoom = 4;
+	const int destX = 24, destY = 24;
+	const int destW = picW * zoom, destH = picH * zoom;
+	const int winW = destW + 48, winH = destH + 48;
+
+	osdPadStyle.screen = onScreen ? 1 : 0;
+
+	setPicture(picW, picH);
+	clearBuffer();
+
+	if (!onScreen)
+		osdDrawInputDisplay(g_buffer.data(), PITCH, W, H);
+
+	// The game, as a nearest-neighbour window upscale shows it.
+	std::vector<uint8> screen((size_t)winW * winH * 3, 20);
+	for (int y = 0; y < destH; ++y)
+	{
+		for (int x = 0; x < destW; ++x)
+		{
+			const unsigned v = *(const unsigned *)(g_buffer.data() +
+			                                       (size_t)(y / zoom) * PITCH + (size_t)(x / zoom) * 4);
+			uint8 *d = screen.data() + ((size_t)(y + destY) * winW + (x + destX)) * 3;
+			d[0] = (uint8)(((v >> systemRedShift) & 0x1F) << 3);
+			d[1] = (uint8)(((v >> systemGreenShift) & 0x1F) << 3);
+			d[2] = (uint8)(((v >> systemBlueShift) & 0x1F) << 3);
+		}
+	}
+
+	int px = 0, py = 0, pw = 0, ph = 0;
+
+	if (onScreen)
+	{
+		// The overlay the renderers keep: window sized, straight alpha.
+		std::vector<uint8> argb((size_t)winW * winH * 4, 0);
+		osdDrawInputDisplayOverlay(argb.data(), winW * 4, winW, winH,
+		                           destX, destY, destW, destH, picW, picH);
+
+		osdScreenPadRect(destX, destY, destW, destH, picW, picH, &px, &py, &pw, &ph);
+
+		for (int y = 0; y < winH; ++y)
+		{
+			for (int x = 0; x < winW; ++x)
+			{
+				const uint8 *s = argb.data() + ((size_t)y * winW + x) * 4;
+				const int a = s[3];
+				if (a == 0)
+					continue;
+				uint8 *d = screen.data() + ((size_t)y * winW + x) * 3;
+				d[0] = (uint8)((s[2] * a + d[0] * (255 - a)) / 255);
+				d[1] = (uint8)((s[1] * a + d[1] * (255 - a)) / 255);
+				d[2] = (uint8)((s[0] * a + d[2] * (255 - a)) / 255);
+			}
+		}
+	}
+	else
+	{
+		const PadLayout p = layoutPad(osdPadStyle, picW, picH);
+		px = destX + p.x * zoom;
+		py = destY + p.y * zoom;
+		pw = p.w * zoom;
+		ph = p.h * zoom;
+	}
+
+	FILE *f = fopen(path, "wb");
+	if (!f)
+	{
+		printf("cannot write %s\n", path);
+		return;
+	}
+	fprintf(f, "P6\n%d %d\n255\n", winW, winH);
+	fwrite(screen.data(), 1, screen.size(), f);
+	fclose(f);
+
+	printf("%-26s zoom %d  pad %3d,%3d %3dx%d  (window %dx%d)\n",
+	       path, zoom, px, py, pw, ph, winW, winH);
+}
+
 void setPicture(int w, int h)
 {
 	W	  = w;
@@ -285,6 +371,17 @@ int main()
 	report("opacity 100", osdPadStyle);
 	osdDrawInputDisplay(g_buffer.data(), PITCH, W, H);
 	writePpm("pad_solid.ppm");
+
+	// --- 7. where the pad is drawn -----------------------------------------
+	// The same style, the same window, the same 4x picture; only the placement
+	// differs.  A width of 60 is the setting that made the in-picture drawing
+	// look like blocks: at 4x, one emulated pixel is a 4x4 square on the
+	// monitor, and the pad is only 60 of them across.
+	osdPadStyleDefaults(osdPadStyle);
+	osdPadStyle.width = 60;
+	report("60 wide, in picture", osdPadStyle);
+	renderWindow("pad_window_picture.ppm", false);
+	renderWindow("pad_window_screen.ppm", true);
 
 	return 0;
 }
