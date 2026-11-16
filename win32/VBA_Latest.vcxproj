@@ -1240,6 +1240,7 @@ call "$(ProjectDir)defaultconfig\CopyWgpu.bat" "$(Platform)" "$(OutDir)"</Comman
     <ClInclude Include="..\src\gba\GBA.h" />
     <ClInclude Include="..\src\gba\GBAGfx.h" />
     <ClInclude Include="..\src\gba\GBAinline.h" />
+    <ClInclude Include="..\src\gba\VideoSink.h" />
     <ClInclude Include="..\src\gba\jit\JitIr.h" />
     <ClInclude Include="..\src\gba\jit\JitVerify.h" />
     <ClInclude Include="..\src\gba\GBAGlobals.h" />

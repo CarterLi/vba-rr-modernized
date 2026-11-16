@@ -25,6 +25,7 @@
 #include "../../common/movie.h"
 #include "../../common/vbalua.h"
 #include "../jit/JitCache.h"
+#include "../VideoSink.h"
 
 #ifdef PROFILING
 #include "../prof/prof.h"
@@ -568,36 +569,6 @@ void CPUUpdateWindow1()
 		}
 	}
 }
-
-#define CLEAR_ARRAY(a) \
-	{ \
-		u32 *array = (a); \
-		for (int i = 0; i < 240; i++) { \
-			*array++ = 0x80000000; \
-		} \
-	} \
-
-void CPUUpdateRenderBuffers(bool force)
-{
-	if (!(layerEnable & 0x0100) || force)
-	{
-		CLEAR_ARRAY(line0);
-	}
-	if (!(layerEnable & 0x0200) || force)
-	{
-		CLEAR_ARRAY(line1);
-	}
-	if (!(layerEnable & 0x0400) || force)
-	{
-		CLEAR_ARRAY(line2);
-	}
-	if (!(layerEnable & 0x0800) || force)
-	{
-		CLEAR_ARRAY(line3);
-	}
-}
-
-#undef CLEAR_ARRAY
 
 bool CPUWriteStateToStream(gzFile gzFile)
 {
@@ -1520,6 +1491,9 @@ int CPULoadRom(const char *szFile)
 		CPUCleanUp();
 		return 0;
 	}
+	// The 1x buffer everything else reads: saves, AVI, Lua, the on screen text
+	// and -hashtrace.  Its layout is part of the save format.
+	videoSink->attachPix(pix);
 	bios = (u8 *)RAM_CALLOC(0x4000);
 	if (bios == NULL)
 	{
@@ -1616,68 +1590,6 @@ void CPUMasterCodeCheck()
 			u32 ext = (joy >> 10);
 			cpuTotalTicks += cheatsCheckKeys(P1 ^ 0x3FF, ext);
 		}
-	}
-}
-
-void CPUUpdateRender()
-{
-	switch (DISPCNT & 7)
-	{
-	case 0:
-		if ((!fxOn && !windowOn && !(layerEnable & 0x8000)) ||
-		    cpuDisableSfx)
-			renderLine = mode0RenderLine;
-		else if (fxOn && !windowOn && !(layerEnable & 0x8000))
-			renderLine = mode0RenderLineNoWindow;
-		else
-			renderLine = mode0RenderLineAll;
-		break;
-	case 1:
-		if ((!fxOn && !windowOn && !(layerEnable & 0x8000)) ||
-		    cpuDisableSfx)
-			renderLine = mode1RenderLine;
-		else if (fxOn && !windowOn && !(layerEnable & 0x8000))
-			renderLine = mode1RenderLineNoWindow;
-		else
-			renderLine = mode1RenderLineAll;
-		break;
-	case 2:
-		if ((!fxOn && !windowOn && !(layerEnable & 0x8000)) ||
-		    cpuDisableSfx)
-			renderLine = mode2RenderLine;
-		else if (fxOn && !windowOn && !(layerEnable & 0x8000))
-			renderLine = mode2RenderLineNoWindow;
-		else
-			renderLine = mode2RenderLineAll;
-		break;
-	case 3:
-		if ((!fxOn && !windowOn && !(layerEnable & 0x8000)) ||
-		    cpuDisableSfx)
-			renderLine = mode3RenderLine;
-		else if (fxOn && !windowOn && !(layerEnable & 0x8000))
-			renderLine = mode3RenderLineNoWindow;
-		else
-			renderLine = mode3RenderLineAll;
-		break;
-	case 4:
-		if ((!fxOn && !windowOn && !(layerEnable & 0x8000)) ||
-		    cpuDisableSfx)
-			renderLine = mode4RenderLine;
-		else if (fxOn && !windowOn && !(layerEnable & 0x8000))
-			renderLine = mode4RenderLineNoWindow;
-		else
-			renderLine = mode4RenderLineAll;
-		break;
-	case 5:
-		if ((!fxOn && !windowOn && !(layerEnable & 0x8000)) ||
-		    cpuDisableSfx)
-			renderLine = mode5RenderLine;
-		else if (fxOn && !windowOn && !(layerEnable & 0x8000))
-			renderLine = mode5RenderLineNoWindow;
-		else
-			renderLine = mode5RenderLineAll;
-	default:
-		break;
 	}
 }
 
@@ -3350,6 +3262,9 @@ void CPUReset()
 
 	// clean picture
 	memset(pix, 0, 4 * 241 * 162);
+	// and start the renderer over: what it caches is derived from the state
+	// being cleared below
+	videoSink->reset();
 	// clean registers
 	memset(&reg[0], 0, sizeof(reg));
 	// clean OAM
@@ -3672,112 +3587,6 @@ void CPUInterrupt()
 	biosProtected[3] = 0xe5;
 }
 
-static inline void CPUDrawPixLine()
-{
-	switch (systemColorDepth)
-	{
-	case 16:
-	{
-		u16 *dest = (u16 *)pix + 241 * (VCOUNT + 1);
-		for (int x = 0; x < 240; )
-		{
-			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
-
-			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
-
-			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
-
-			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
-		}
-		// for filters that read past the screen
-		*dest++ = 0;
-		break;
-	}
-	case 24:
-	{
-		u8 *dest = (u8 *)pix + 240 * VCOUNT * 3;
-		for (int x = 0; x < 240; )
-		{
-			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
-			dest += 3;
-			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
-			dest += 3;
-			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
-			dest += 3;
-			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
-			dest += 3;
-
-			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
-			dest += 3;
-			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
-			dest += 3;
-			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
-			dest += 3;
-			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
-			dest += 3;
-
-			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
-			dest += 3;
-			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
-			dest += 3;
-			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
-			dest += 3;
-			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
-			dest += 3;
-
-			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
-			dest += 3;
-			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
-			dest += 3;
-			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
-			dest += 3;
-			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
-			dest += 3;
-		}
-		break;
-	}
-	case 32:
-	{
-		u32 *dest = (u32 *)pix + 241 * (VCOUNT + 1);
-		for (int x = 0; x < 240; )
-		{
-			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
-
-			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
-
-			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
-
-			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
-			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
-		}
-		break;
-	}
-	}
-}
-
 static inline u32 CPUGetUserInput()
 {
 	// update joystick information
@@ -4040,6 +3849,10 @@ updateLoop:
 							CPUCheckDMA(1, 0x0f);
 
 							newVideoFrame = true;
+
+							// The visible lines are done; a renderer that
+							// deferred them finishes the picture here.
+							videoSink->frameEnd();
 						}
 
 						UPDATE_REG(0x04, DISPSTAT);
@@ -4049,13 +3862,10 @@ updateLoop:
 					{
 						if (systemFrameDrawingRequired())
 						{
-							// Remember what this line saw, for the interpolated
-							// frames the display layer builds (see GBAGfx.cpp).
-							gfxCaptureLineState();
-
-							(*renderLine)();
-
-							CPUDrawPixLine();
+							// The renderer draws the line and, for the
+							// interpolated frames the display layer builds,
+							// remembers what it saw (see GBAGfx.cpp).
+							videoSink->drawScanline(VCOUNT);
 						}
 						// entering H-Blank
 						DISPSTAT |= 2;

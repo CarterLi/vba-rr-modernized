@@ -12,6 +12,7 @@
 #include "../Flash.h"
 #include "../RTC.h"
 #include "../jit/JitCache.h"
+#include "../VideoSink.h"
 
 #include <intrin.h>
 
@@ -714,6 +715,11 @@ unwritable:
 void CPUWriteMemory(u32 address, u32 value)
 {
 	CPUWriteMemoryWrapped(address, value);
+	// A renderer that defers drawing has to know when video memory changed.
+	// Cached flag, so this costs a not-taken branch while the software
+	// renderer is in use; see VideoSink.h.
+	if (UNLIKELY(videoSinkNeedsWrites))
+		videoSink->onMemoryWrite(address, 4);
 	JIT_CODE_WRITE(address, 4);
 	if (UNLIKELY(luaMemHookActive[LUAMEMHOOK_WRITE]))
 		CallRegisteredLuaMemHook(address, 4, value, LUAMEMHOOK_WRITE);
@@ -722,6 +728,8 @@ void CPUWriteMemory(u32 address, u32 value)
 void CPUWriteHalfWord(u32 address, u16 value)
 {
 	CPUWriteHalfWordWrapped(address, value);
+	if (UNLIKELY(videoSinkNeedsWrites))
+		videoSink->onMemoryWrite(address, 2);
 	JIT_CODE_WRITE(address, 2);
 	if (UNLIKELY(luaMemHookActive[LUAMEMHOOK_WRITE]))
 		CallRegisteredLuaMemHook(address, 2, value, LUAMEMHOOK_WRITE);
@@ -730,6 +738,8 @@ void CPUWriteHalfWord(u32 address, u16 value)
 void CPUWriteByte(u32 address, u8 b)
 {
 	CPUWriteByteWrapped(address, b);
+	if (UNLIKELY(videoSinkNeedsWrites))
+		videoSink->onMemoryWrite(address, 1);
 	JIT_CODE_WRITE(address, 1);
 	if (UNLIKELY(luaMemHookActive[LUAMEMHOOK_WRITE]))
 		CallRegisteredLuaMemHook(address, 1, b, LUAMEMHOOK_WRITE);

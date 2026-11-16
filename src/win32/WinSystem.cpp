@@ -17,6 +17,7 @@
 //#include "../common/System.h"
 #include "../common/SystemGlobals.h"
 #include "../common/Text.h"
+#include "../gba/VideoSink.h"
 #include "../common/Util.h"
 #include "../common/movie.h"
 #include "../common/nesvideos-piece.h"
@@ -558,7 +559,6 @@ static u8 *interpolationPix = NULL;
 // switch that makes the core fill it at all.
 extern int	gfxInterpolationMode;
 extern void gfxResetLineStates();
-extern bool gfxReplayInterpolatedFrame(u8 *dst, int t);
 
 // Whether this frame gets an interpolated one in front of it.  Everything is
 // computed per frame on purpose: a menu toggle, a frame skip setting or a
@@ -567,6 +567,10 @@ extern bool gfxReplayInterpolatedFrame(u8 *dst, int t);
 bool systemInterpolationSupported()
 {
 	if (theApp.frameInterpolation == 0 || theApp.display == NULL)
+		return false;
+	// The renderer has to be able to rebuild a frame from the state ring it
+	// kept; one that defers drawing to the GPU has no such ring.
+	if (videoSink == NULL || !videoSink->needsReplay())
 		return false;
 	return theApp.display->supportsInterpolation();
 }
@@ -622,14 +626,14 @@ static bool systemBuildInterpolatedFrame()
 	if (interpolationPix == NULL)
 		interpolationPix = (u8 *)PIX_CALLOC(4 * 241 * 162);
 
-	if (!gfxReplayInterpolatedFrame(interpolationPix, 128))
+	const int pitch = theApp.filterWidth * (systemColorDepth / 8) + (systemColorDepth == 24 ? 0 : 4);
+	if (videoSink == NULL || !videoSink->replayFrame(interpolationPix, pitch, 128))
 		return false;
 
 	// The on screen display is painted into the frame buffer in the "in game"
 	// text mode, so the extra frame needs it too - otherwise every message
 	// blinks at the doubled rate.  The message timing runs on the wall clock,
 	// so drawing it a second time costs nothing and changes no state.
-	const int pitch = theApp.filterWidth * (systemColorDepth / 8) + (systemColorDepth == 24 ? 0 : 4);
 	if (textMethod == 0)
 	{
 		int copyX, copyY;

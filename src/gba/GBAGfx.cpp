@@ -5,6 +5,7 @@
 #include "../common/System.h"
 #include "../common/SystemGlobals.h"
 #include "GBAGfx.h"
+#include "VideoSink.h"
 
 int coeff[32] = {
 	0,   1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15,
@@ -366,4 +367,301 @@ bool gfxReplayInterpolatedFrame(u8 *dst, int t)
 	oam           = savedOam;
 
 	return true;
+}
+
+// --- video sink -------------------------------------------------------------
+//
+// The cores draw through GBAVideoSink (VideoSink.h) so that a second renderer
+// can be added without touching them.  This file holds the software one - the
+// renderer the project has always had: the mode renderers fill line0..line3 and
+// lineOBJ, the "All" variants mix them into lineMix, and one scanline of that is
+// copied into pix at a time.  See documentation/highres.md.
+
+// Copies lineMix into the row of pix this scanline owns.  Lifted out of both
+// cores so there is one copy; the layout is the port's, one border row above the
+// picture followed by 241 pixels per row.
+static void gfxDrawPixLine()
+{
+	switch (systemColorDepth)
+	{
+	case 16:
+	{
+		u16 *dest = (u16 *)pix + 241 * (VCOUNT + 1);
+		for (int x = 0; x < 240; )
+		{
+			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
+
+			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
+
+			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
+
+			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
+		}
+		// for filters that read past the screen
+		*dest++ = 0;
+		break;
+	}
+	case 24:
+	{
+		u8 *dest = (u8 *)pix + 240 * VCOUNT * 3;
+		for (int x = 0; x < 240; )
+		{
+			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
+			dest += 3;
+			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
+			dest += 3;
+			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
+			dest += 3;
+			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
+			dest += 3;
+
+			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
+			dest += 3;
+			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
+			dest += 3;
+			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
+			dest += 3;
+			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
+			dest += 3;
+
+			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
+			dest += 3;
+			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
+			dest += 3;
+			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
+			dest += 3;
+			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
+			dest += 3;
+
+			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
+			dest += 3;
+			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
+			dest += 3;
+			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
+			dest += 3;
+			*((u32 *)dest) = systemColorMap32[lineMix[x++] & 0xFFFF];
+			dest += 3;
+		}
+		break;
+	}
+	case 32:
+	{
+		u32 *dest = (u32 *)pix + 241 * (VCOUNT + 1);
+		for (int x = 0; x < 240; )
+		{
+			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
+
+			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
+
+			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
+
+			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
+			*dest++ = systemColorMap32[lineMix[x++] & 0xFFFF];
+		}
+		break;
+	}
+	}
+}
+
+namespace
+{
+	class SoftwareVideoSink : public GBAVideoSink
+	{
+	public:
+		const char *name() const { return "software"; }
+		bool		activate() { return true; }
+		void		reset() {}
+		// There is one resolution: the screen's.  Scale 2 and up is what a
+		// rewrite of the mode renderers would add.
+		bool setScale(int scale) { return scale == 1; }
+		int	 scale() const { return 1; }
+
+		void drawScanline(int)
+		{
+			// The state ring for the interpolated frames goes first: it has to
+			// see the registers this line was drawn with.
+			gfxCaptureLineState();
+			(*renderLine)();
+			gfxDrawPixLine();
+		}
+
+		void frameEnd() {}
+
+		const VideoFrame &frame() const
+		{
+			VideoFrame &f = m_frame;
+			const int	bpp = systemColorDepth / 8;
+
+			f.width			   = 240;
+			f.height		   = 160;
+			f.bpp			   = bpp;
+			f.bottomUp		   = false;
+			f.hasBorderPadding = bpp != 3;
+			if (bpp == 3)
+			{
+				// 24 bpp has neither a border row nor a padded pitch.
+				f.stride = 240 * 3;
+				f.data	 = m_pix;
+			}
+			else
+			{
+				// 241 pixels per row, the border row first (gfxDrawPixLine).
+				f.stride = 241 * bpp;
+				f.data	 = m_pix ? m_pix + f.stride : NULL;
+			}
+			return f;
+		}
+
+		bool attachPix(u8 *p)
+		{
+			m_pix = p;
+			return true;
+		}
+		void syncPix() {}
+
+		bool needsReplay() const { return true; }
+		bool replayFrame(u8 *dst, int, int t) { return gfxReplayInterpolatedFrame(dst, t); }
+
+		// Which of mode0..mode5 the line renderer is, and whether it has to do
+		// windows and effects.  This used to live in the cores, twice.
+		void policyChanged()
+		{
+			switch (DISPCNT & 7)
+			{
+			case 0:
+				if ((!fxOn && !windowOn && !(layerEnable & 0x8000)) ||
+				    cpuDisableSfx)
+					renderLine = mode0RenderLine;
+				else if (fxOn && !windowOn && !(layerEnable & 0x8000))
+					renderLine = mode0RenderLineNoWindow;
+				else
+					renderLine = mode0RenderLineAll;
+				break;
+			case 1:
+				if ((!fxOn && !windowOn && !(layerEnable & 0x8000)) ||
+				    cpuDisableSfx)
+					renderLine = mode1RenderLine;
+				else if (fxOn && !windowOn && !(layerEnable & 0x8000))
+					renderLine = mode1RenderLineNoWindow;
+				else
+					renderLine = mode1RenderLineAll;
+				break;
+			case 2:
+				if ((!fxOn && !windowOn && !(layerEnable & 0x8000)) ||
+				    cpuDisableSfx)
+					renderLine = mode2RenderLine;
+				else if (fxOn && !windowOn && !(layerEnable & 0x8000))
+					renderLine = mode2RenderLineNoWindow;
+				else
+					renderLine = mode2RenderLineAll;
+				break;
+			case 3:
+				if ((!fxOn && !windowOn && !(layerEnable & 0x8000)) ||
+				    cpuDisableSfx)
+					renderLine = mode3RenderLine;
+				else if (fxOn && !windowOn && !(layerEnable & 0x8000))
+					renderLine = mode3RenderLineNoWindow;
+				else
+					renderLine = mode3RenderLineAll;
+				break;
+			case 4:
+				if ((!fxOn && !windowOn && !(layerEnable & 0x8000)) ||
+				    cpuDisableSfx)
+					renderLine = mode4RenderLine;
+				else if (fxOn && !windowOn && !(layerEnable & 0x8000))
+					renderLine = mode4RenderLineNoWindow;
+				else
+					renderLine = mode4RenderLineAll;
+				break;
+			case 5:
+				if ((!fxOn && !windowOn && !(layerEnable & 0x8000)) ||
+				    cpuDisableSfx)
+					renderLine = mode5RenderLine;
+				else if (fxOn && !windowOn && !(layerEnable & 0x8000))
+					renderLine = mode5RenderLineNoWindow;
+				else
+					renderLine = mode5RenderLineAll;
+			default:
+				break;
+			}
+		}
+
+		// A layer was switched on or off: what the line buffer holds for it is
+		// no longer what the screen should show.  0x80000000 is "lowest
+		// priority, colour index 0", i.e. the transparent pixel the mixers
+		// already ignore.
+		void layerBuffersChanged(bool force)
+		{
+#define CLEAR_ARRAY(a)                            \
+	{                                             \
+		u32 *array = (a);                         \
+		for (int i = 0; i < 240; i++)             \
+			*array++ = 0x80000000;                \
+	}
+
+			if (!(layerEnable & 0x0100) || force)
+				CLEAR_ARRAY(line0);
+			if (!(layerEnable & 0x0200) || force)
+				CLEAR_ARRAY(line1);
+			if (!(layerEnable & 0x0400) || force)
+				CLEAR_ARRAY(line2);
+			if (!(layerEnable & 0x0800) || force)
+				CLEAR_ARRAY(line3);
+
+#undef CLEAR_ARRAY
+		}
+
+	private:
+		u8 *			   m_pix = NULL;
+		mutable VideoFrame m_frame;
+	};
+
+	SoftwareVideoSink g_softwareSink;
+}
+
+GBAVideoSink *videoSink			 = &g_softwareSink;
+bool		   videoSinkNeedsWrites = false;
+
+void gbaSetVideoSink(GBAVideoSink *sink)
+{
+	if (!sink)
+		return;
+	videoSink			  = sink;
+	videoSinkNeedsWrites = sink->needsMemoryWrites();
+}
+
+// The cores call these two when DISPCNT or the layer enable mask changed.  Kept
+// as free functions so the call sites did not have to move; the decision itself
+// belongs to the renderer now.
+void CPUUpdateRender()
+{
+	videoSink->policyChanged();
+}
+
+void CPUUpdateRenderBuffers(bool force)
+{
+	videoSink->layerBuffersChanged(force);
 }
