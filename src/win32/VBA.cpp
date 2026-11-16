@@ -1004,6 +1004,24 @@ invalidArgument:
 							_stprintf(str, _T("Invalid commandline argument %d: %s\n"), i, argv[i]);
 						else
 							_stprintf(str, _T("Not enough arguments for arg %d: %s\n"), i, argv[i]);
+					// A GUI program owns no console of its own, so when it was
+					// started from cmd.exe or a script the reason for the error
+					// used to be reachable only by clicking the dialog away.
+					// Attach to the console that launched us and print the same
+					// line the dialog shows; there is nothing to attach to when
+					// the exe was double clicked, which is why the check is not
+					// an error.
+					if (str[0] != 0 && AttachConsole(ATTACH_PARENT_PROCESS))
+					{
+						HANDLE con = GetStdHandle(STD_ERROR_HANDLE);
+						if (con != NULL && con != INVALID_HANDLE_VALUE)
+						{
+							DWORD written = 0;
+							WriteConsole(con, str, (DWORD)_tcslen(str), &written, NULL);
+						}
+						FreeConsole();
+					}
+
 					_tcscat(str, L"Valid commands:\n"
 					            L"-h \t\t\t displays this help\n"
 					            L"-rom filename \t\t opens the given ROM\n"
@@ -1022,6 +1040,7 @@ invalidArgument:
 					            L"-hideMenu \t\t hides the menu until program exit\n"
 					            L"-vsync val \t\t sets vertical sync (0 = off, 1 = on)\n"
 					            L"-interp val \t\t sets frame interpolation (0 = off, 1 = scroll, 2 = scroll and objects)\n"
+					            L"-hires val \t\t renders at val times the LCD (1 = off, 2 = 480x320)\n"
 					            L"-jit \t\t\t use the CPU recompiler instead of the interpreter\n"
 					            L"-nojit \t\t\t force the interpreter for this run\n"
 					            L"\n"
