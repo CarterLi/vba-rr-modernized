@@ -136,7 +136,9 @@ extern int gfxInterpolationMode;
 
 void gfxCaptureLineState();
 void gfxResetLineStates();
-bool gfxReplayInterpolatedFrame(u8 *dst, int t);
+// `dst` has the layout of `pix`: one border row up front, then 160 rows
+// dstStride bytes apart.
+bool gfxReplayInterpolatedFrame(u8 *dst, int dstStride, int t);
 
 static inline void gfxClearArray(u32 *array)
 {

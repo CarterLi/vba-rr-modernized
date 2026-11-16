@@ -63,18 +63,27 @@ void utilPutWord(u8 *p, u16 value)
 	*p	 = (value >> 8) & 255;
 }
 
-void utilWriteBMP(u8 *b, int w, int h, int dstDepth, const u8 *pix)
+// Writes `sizeX` x `sizeY` pixels of `data`, whose rows are `pitch` bytes
+// apart, into a bottom-up 24-bit DIB - which is what an AVI frame is.  The
+// source is the first visible row; the border row and the row padding the
+// renderer keeps are accounted for by the descriptor the caller passes, not by
+// guessing `w+1` or `w+2` here (See VideoFrame.h).
+void utilWriteBMP(u8 *b, int w, int h, int dstDepth, const u8 *data, int pitch)
 {
-	int sizeX = w;
-	int sizeY = h;
+	const int sizeX = w;
+	const int sizeY = h < 0 ? -h : h;
+
+	// Bottom-up: the destination starts with the picture's last row, so the
+	// source walks upwards from there.
+	const u8 *row = data + (size_t)(sizeY - 1) * pitch;
 
 	switch (dstDepth > 0 ? dstDepth : systemColorDepth)
 	{
 	case 16:
 	{
-		const u16 *p = (const u16 *)(pix + (w + 2) * (h) * 2); // skip first black line
 		for (int y = 0; y < sizeY; y++)
 		{
+			const u16 *p = (const u16 *)row;
 			for (int x = 0; x < sizeX; x++)
 			{
 				u16 v = *p++;
@@ -83,55 +92,49 @@ void utilWriteBMP(u8 *b, int w, int h, int dstDepth, const u8 *pix)
 				*b++ = ((v >> systemGreenShift) & 0x001f) << 3; // G
 				*b++ = ((v >> systemRedShift) & 0x001f) << 3; // R
 			}
-			p++; // skip black pixel for filters
-			p++; // skip black pixel for filters
-			p -= 2 * (w + 2);
+			row -= pitch;
 		}
 		break;
 	}
 	case 24:
 	{
-		const u8 *pixU8 = (const u8 *)pix + 3 * w * (h - 1);
 		for (int y = 0; y < sizeY; y++)
 		{
+			const u8 *p = row;
 			for (int x = 0; x < sizeX; x++)
 			{
 				if (systemRedShift > systemBlueShift)
 				{
-					*b++ = *pixU8++; // B
-					*b++ = *pixU8++; // G
-					*b++ = *pixU8++; // R
+					*b++ = p[0]; // B
+					*b++ = p[1]; // G
+					*b++ = p[2]; // R
 				}
 				else
 				{
-					int red	  = *pixU8++;
-					int green = *pixU8++;
-					int blue  = *pixU8++;
-
-					*b++ = blue;
-					*b++ = green;
-					*b++ = red;
+					*b++ = p[2]; // B
+					*b++ = p[1]; // G
+					*b++ = p[0]; // R
 				}
+				p += 3;
 			}
-			pixU8 -= 2 * 3 * w;
+			row -= pitch;
 		}
 		break;
 	}
 	case 32:
 	{
-		const u32 *pixU32 = (const u32 *)(pix + 4 * (w + 1) * (h));
 		for (int y = 0; y < sizeY; y++)
 		{
+			const u32 *p = (const u32 *)row;
 			for (int x = 0; x < sizeX; x++)
 			{
-				u32 v = *pixU32++;
+				u32 v = *p++;
 
 				*b++ = ((v >> systemBlueShift) & 0x001f) << 3; // B
 				*b++ = ((v >> systemGreenShift) & 0x001f) << 3; // G
 				*b++ = ((v >> systemRedShift) & 0x001f) << 3; // R
 			}
-			pixU32++;
-			pixU32 -= 2 * (w + 1);
+			row -= pitch;
 		}
 		break;
 	}

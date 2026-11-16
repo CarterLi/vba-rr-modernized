@@ -27,17 +27,76 @@ class GDIDisplay : public IDisplay
 private:
 	u8 *filterData;
 	u8  info[sizeof(BITMAPINFOHEADER)+256*sizeof(RGBQUAD)];
+
+	// One offscreen surface for the whole frame, so the picture and the on
+	// screen text reach the window in a single blit.  Drawing them straight
+	// onto the window lets the compositor sample the surface after the
+	// picture is there and before the text is drawn on top of it, and the
+	// text - nine TextOut calls per line, an outline and a fill - then shows
+	// up as a black outline for one refresh and as nothing for the next.
+	// See documentation/highres.md 6.12.
+	HDC		m_backDC;
+	HBITMAP m_backBitmap;
+	HBITMAP m_backOld;
+	int		m_backWidth;
+	int		m_backHeight;
+
+	bool backBuffer(HDC dc, int width, int height);
+	void releaseBackBuffer();
+
 public:
 	GDIDisplay();
 	virtual ~GDIDisplay();
 
 	virtual bool initialize();
 	virtual void cleanup();
-	virtual void render();
+	virtual void render(const VideoFrame &frame);
 	virtual void clear();
 	virtual DISPLAY_TYPE getType() { return GDI; };
 	virtual void setOption(const char *, int) {}
 };
+
+bool GDIDisplay::backBuffer(HDC dc, int width, int height)
+{
+	if (m_backDC != NULL && m_backWidth == width && m_backHeight == height)
+		return true;
+
+	releaseBackBuffer();
+
+	m_backDC = CreateCompatibleDC(dc);
+	if (m_backDC == NULL)
+		return false;
+
+	m_backBitmap = CreateCompatibleBitmap(dc, width, height);
+	if (m_backBitmap == NULL)
+	{
+		releaseBackBuffer();
+		return false;
+	}
+
+	m_backOld	 = (HBITMAP)SelectObject(m_backDC, m_backBitmap);
+	m_backWidth	 = width;
+	m_backHeight = height;
+	return true;
+}
+
+void GDIDisplay::releaseBackBuffer()
+{
+	if (m_backDC != NULL)
+	{
+		if (m_backOld != NULL)
+			SelectObject(m_backDC, m_backOld);
+		DeleteDC(m_backDC);
+	}
+	if (m_backBitmap != NULL)
+		DeleteObject(m_backBitmap);
+
+	m_backDC	 = NULL;
+	m_backBitmap = NULL;
+	m_backOld	 = NULL;
+	m_backWidth	 = 0;
+	m_backHeight = 0;
+}
 
 // Coarse "is there a picture at all" probe: samples a 16x16 grid of the source
 // image and counts the samples that are not pure black. Returns -1 on bad input.
@@ -80,6 +139,12 @@ static int calculateShift(u32 mask)
 GDIDisplay::GDIDisplay()
 {
 	filterData = (u8 *)malloc(4*16*256*256); // sufficient for 4x filters @ 32bit color depth
+
+	m_backDC	 = NULL;
+	m_backBitmap = NULL;
+	m_backOld	 = NULL;
+	m_backWidth	 = 0;
+	m_backHeight = 0;
 }
 
 GDIDisplay::~GDIDisplay()
@@ -89,6 +154,8 @@ GDIDisplay::~GDIDisplay()
 
 void GDIDisplay::cleanup()
 {
+	releaseBackBuffer();
+
 	if (filterData)
 	{
 		free(filterData);
@@ -165,28 +232,30 @@ bool GDIDisplay::initialize()
 void GDIDisplay::clear()
 {}
 
-void GDIDisplay::render()
+void GDIDisplay::render(const VideoFrame &frame)
 {
 	void (*filterFunction)(u8 *, u32, u8 *, u8 *, u32, int, int) = theApp.filterFunction;
-	int  filterWidth = theApp.filterWidth, filterHeight = theApp.filterHeight;
+	int  filterWidth = frame.width, filterHeight = frame.height;
 
 	int rectWidth = theApp.rect.right - theApp.rect.left, rectHeight = theApp.rect.bottom - theApp.rect.top;
 	int filterPitch = rectWidth * (systemColorDepth / 8);
 	int bytesPerPixel = systemColorDepth / 8;
 
-	u8 *data = pix;
-	int dataPitch = theApp.filterWidth * (systemColorDepth / 8) + (systemColorDepth == 24 ? 0 : 4);
+	const u8 *data = (const u8 *)frame.data;
+	int		   dataPitch = frame.stride;
 
 	if (textMethod != 0) // do not draw Lua HUD to a video dump
 	{
 		systemClonePixBuffer(osd);
-		data = osd;
+		const VideoFrame osdFrame = systemPixFrameIn(osd);
+		data	  = (const u8 *)osdFrame.data;
+		dataPitch = osdFrame.stride;
 		systemRenderLua((u8 *)data, dataPitch);
 	}
 
 	if (filterFunction)
 	{
-		(*filterFunction)(data + dataPitch,
+		(*filterFunction)((u8 *)data,
 						  dataPitch,
 						  (u8 *)theApp.delta,
 						  (u8 *)filterData,
@@ -194,7 +263,7 @@ void GDIDisplay::render()
 						  filterWidth,
 						  filterHeight);
 
-		data = filterData;
+		data	  = filterData;
 		dataPitch = filterPitch;
 	}
 
@@ -222,11 +291,11 @@ void GDIDisplay::render()
 				     buffer);
 	}
 
-	// The frame buffer reserves its first row for padding, the filtered image
-	// starts at the beginning of filterData. Blitting filterData unconditionally
-	// (which is what this used to do) shows uninitialised memory whenever no CPU
-	// filter is selected, i.e. a black picture.
-	u8 *source = filterFunction ? filterData : data + dataPitch;
+	// The descriptor already points at the first visible row, and the filtered
+	// image starts at the beginning of filterData.  Blitting filterData
+	// unconditionally (which is what this used to do) shows uninitialised
+	// memory whenever no CPU filter is selected, i.e. a black picture.
+	u8 *source = filterFunction ? filterData : (u8 *)data;
 	int sourcePitch = dataPitch;
 	// StretchDIBits has no pitch parameter, so the DIB width has to absorb the
 	// per-row padding; the source rectangle then copies only the visible part.
@@ -258,15 +327,39 @@ void GDIDisplay::render()
 	if (dc == NULL)
 		return;
 
+	const int destW = p2.x - p.x;
+	const int destH = p2.y - p.y;
+	if (destW <= 0 || destH <= 0)
+	{
+		pWnd->ReleaseDC(dc);
+		return;
+	}
+
+	// Everything from here on goes into the offscreen surface when one could be
+	// made, so the window is updated once per frame instead of once per drawing
+	// step; see backBuffer().
+	const bool buffered = backBuffer((HDC)*dc, destW, destH);
+	CDC		   backCDC;
+	CDC		  *target	= dc;
+	HDC		   hdcTarget = (HDC)*dc;
+	if (buffered)
+	{
+		backCDC.Attach(m_backDC);
+		target	  = &backCDC;
+		hdcTarget = m_backDC;
+	}
+	const int drawX = buffered ? 0 : p.x;
+	const int drawY = buffered ? 0 : p.y;
+
 	BITMAPINFO *bi = (BITMAPINFO *)info;
 	bi->bmiHeader.biWidth = sourceDibWidth;
 	bi->bmiHeader.biHeight = -rectHeight;
 
-	int copied = StretchDIBits((HDC)*dc,
-	              p.x,
-	              p.y,
-	              p2.x - p.x,
-	              p2.y - p.y,
+	int copied = StretchDIBits(hdcTarget,
+	              drawX,
+	              drawY,
+	              destW,
+	              destH,
 	              0,
 	              0,
 	              theApp.rect.right,
@@ -293,12 +386,12 @@ void GDIDisplay::render()
 
 	// The graphical input display, when it is placed on the screen rather than
 	// into the picture.  This renderer has no overlay texture, so the pad is
-	// blended onto the same context the picture was just stretched into.
+	// blended onto the same surface the picture was just stretched into.
 	if (osdPadOnScreen())
 	{
 		int picW = 0, picH = 0;
 		systemGetLCDResolution(picW, picH);
-		drawScreenPadOnDC((HDC)*dc, p.x, p.y, p2.x - p.x, p2.y - p.y, picW, picH);
+		drawScreenPadOnDC(hdcTarget, drawX, drawY, destW, destH, picW, picH);
 	}
 
 	// The status bar carries the messages while it is shown, so drawing them
@@ -306,10 +399,10 @@ void GDIDisplay::render()
 	if (textMethod == 2 && !theApp.statusBarActive())
 	{
 		HFONT font = createScreenTextFont();
-		HFONT oldFont = (HFONT)dc->SelectObject(font);
+		HFONT oldFont = (HFONT)target->SelectObject(font);
 		const int lineHeight = screenTextLineHeight();
-		const int textLeft   = p.x + 10 + theApp.textMarginLeft;
-		const int textBottom = p2.y - theApp.textMarginBottom;
+		const int textLeft   = drawX + 10 + theApp.textMarginLeft;
+		const int textBottom = drawY + destH - theApp.textMarginBottom;
 
 		for (int slot = 0; slot < SCREEN_MESSAGE_SLOTS; slot++)
 		{
@@ -319,18 +412,18 @@ void GDIDisplay::render()
 					(int)(GetTickCount() - theApp.screenMessageTime[slot]) < theApp.screenMessageDuration[slot]) &&
 				    (!theApp.disableStatusMessage || slot == 1 || slot == 2))
 				{
-					dc->SetBkMode(TRANSPARENT);
+					target->SetBkMode(TRANSPARENT);
 
 					if (outlinedText)
 					{
-						dc->SetTextColor(textColor != 7 ? RGB(0, 0, 0) : RGB(255, 255, 255));
+						target->SetTextColor(textColor != 7 ? RGB(0, 0, 0) : RGB(255, 255, 255));
 
 						// draw black outline
 						const static int xd [8] = {-1, 0, 1, 1, 1, 0, -1, -1};
 						const static int yd [8] = {-1, -1, -1, 0, 1, 1, 1, 0};
 						for (int i = 0; i < 8; i++)
 						{
-							dc->TextOut(textLeft+xd[i], textBottom - lineHeight*(slot+1)+yd[i], theApp.screenMessageBuffer[slot]);
+							target->TextOut(textLeft+xd[i], textBottom - lineHeight*(slot+1)+yd[i], theApp.screenMessageBuffer[slot]);
 						}
 					}
 
@@ -354,10 +447,10 @@ void GDIDisplay::render()
 					case 7:
 						color = RGB(0, 0, 0); break;
 					}
-					dc->SetTextColor(color);
+					target->SetTextColor(color);
 
 					// draw center text
-					dc->TextOut(textLeft, textBottom - lineHeight*(slot+1), theApp.screenMessageBuffer[slot]);
+					target->TextOut(textLeft, textBottom - lineHeight*(slot+1), theApp.screenMessageBuffer[slot]);
 				}
 				else
 				{
@@ -366,8 +459,15 @@ void GDIDisplay::render()
 			}
 		}
 
-		dc->SelectObject(oldFont);
+		target->SelectObject(oldFont);
 		DeleteObject(font);
+	}
+
+	// One blit: the window never shows the picture without the text on it.
+	if (buffered)
+	{
+		dc->BitBlt(p.x, p.y, destW, destH, &backCDC, 0, 0, SRCCOPY);
+		backCDC.Detach();
 	}
 
 	pWnd->ReleaseDC(dc);

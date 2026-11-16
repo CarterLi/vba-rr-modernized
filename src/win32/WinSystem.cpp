@@ -297,6 +297,16 @@ struct ScaleAxisMap
 	}
 };
 
+// What the backends present: the renderer's own frame, except while the
+// interpolated picture is the one on screen - that one lives in the port's
+// buffer and has the layout of `pix`.
+VideoFrame systemPresentFrame()
+{
+	if (pixToPresent != NULL)
+		return systemPixFrameIn(pixToPresent);
+	return videoSink->frame();
+}
+
 // Renders a frame at outWidth x outHeight with the active pixel filter applied
 // and scaled up to the window magnification.  The raw frame carries the
 // emulator's border padding and is 16 or 32 bpp, so it is converted to 24-bit
@@ -305,11 +315,12 @@ struct ScaleAxisMap
 // buffer is cached and stays valid until the next call, or NULL when there is
 // nothing to render.
 //
-// `source` has the layout of `pix` - 241 pixels per row with one blank row on
-// top - which is what lets the interpolated frame go through the same path.
-static u8 *systemRenderScaledFrame(int outWidth, int outHeight, bool bottomUp, const u8 *source)
+// `frame` describes its own geometry, which is what lets one path serve the
+// real frame, the interpolated one and a renderer that draws higher than the
+// LCD.
+static u8 *systemRenderScaledFrame(int outWidth, int outHeight, bool bottomUp, const VideoFrame &frame)
 {
-	const int depth = systemColorDepth / 8;
+	const int depth = frame.bpp;
 
 	if (depth != 2 && depth != 4)
 		return NULL;
@@ -320,7 +331,7 @@ static u8 *systemRenderScaledFrame(int outWidth, int outHeight, bool bottomUp, c
 	if (outWidth <= 0 || outHeight <= 0 || rectWidth <= 0 || rectHeight <= 0)
 		return NULL;
 
-	const int srcPitch  = theApp.filterWidth * depth + 4;
+	const int srcPitch  = frame.stride;
 	const int filtPitch = rectWidth * depth;
 
 	// Filtered frame, only produced when a pixel filter is active.
@@ -334,18 +345,18 @@ static u8 *systemRenderScaledFrame(int outWidth, int outHeight, bool bottomUp, c
 		filteredSize = filteredBytes;
 	}
 
-	// Row 0 of the raw buffer is the filter's over-read border; the LCD image
-	// starts one row in (this matches how the renderers call the filters).
-	const u8 *frame		= source + srcPitch;
+	// `data` is the first visible pixel; the filters read the border row above
+	// it, which the descriptor says is there (hasBorderPadding).
+	const u8 *pixels	 = (const u8 *)frame.data;
 	int		  framePitch = srcPitch;
 	if (theApp.filterFunction && filtered)
 	{
 		// The filters only read their source, but the port's signature is not
 		// const: the same one is used by the renderers, where the buffer is
 		// writable.
-		(*theApp.filterFunction)((u8 *)(source + srcPitch), srcPitch, (u8 *)theApp.delta,
-		                         filtered, filtPitch, theApp.filterWidth, theApp.filterHeight);
-		frame	   = filtered;
+		(*theApp.filterFunction)((u8 *)frame.data, srcPitch, (u8 *)theApp.delta,
+		                         filtered, filtPitch, frame.width, frame.height);
+		pixels	   = filtered;
 		framePitch = filtPitch;
 	}
 
@@ -382,7 +393,7 @@ static u8 *systemRenderScaledFrame(int outWidth, int outHeight, bool bottomUp, c
 	{
 		for (int y = 0; y < outHeight; y++)
 		{
-			const u16 *srcRow = (const u16 *)(frame + ry[y] * rowStep);
+			const u16 *srcRow = (const u16 *)(pixels + ry[y] * rowStep);
 			u8 *d			  = dst;
 
 			for (int x = 0; x < outWidth; x++)
@@ -400,7 +411,7 @@ static u8 *systemRenderScaledFrame(int outWidth, int outHeight, bool bottomUp, c
 	{
 		for (int y = 0; y < outHeight; y++)
 		{
-			const u32 *srcRow = (const u32 *)(frame + ry[y] * rowStep);
+			const u32 *srcRow = (const u32 *)(pixels + ry[y] * rowStep);
 			u8 *d			  = dst;
 
 			for (int x = 0; x < outWidth; x++)
@@ -418,9 +429,9 @@ static u8 *systemRenderScaledFrame(int outWidth, int outHeight, bool bottomUp, c
 	return scaled;
 }
 
-// Hands one frame to the recorder.  `frame` has the layout of `pix`, which is
-// what lets the interpolated picture go through the same path.
-static void systemWriteAviFrame(const u8 *frame, int width, int height)
+// Hands one frame to the recorder.  The descriptor also covers the
+// interpolated picture, so both go through the same path.
+static void systemWriteAviFrame(const VideoFrame &frame)
 {
 	if (theApp.captureScaled && (systemColorDepth == 16 || systemColorDepth == 32))
 	{
@@ -433,9 +444,10 @@ static void systemWriteAviFrame(const u8 *frame, int width, int height)
 	else
 	{
 		assert(
-			width <= BMP_BUFFER_MAX_WIDTH && height <= BMP_BUFFER_MAX_HEIGHT
-			&& systemColorDepth <= BMP_BUFFER_MAX_DEPTH * 8);
-		utilWriteBMP(bmpBuffer, width, height, systemColorDepth, frame);
+			frame.width <= BMP_BUFFER_MAX_WIDTH && frame.height <= BMP_BUFFER_MAX_HEIGHT
+			&& frame.bpp <= BMP_BUFFER_MAX_DEPTH);
+		utilWriteBMP(bmpBuffer, frame.width, frame.height, systemColorDepth,
+		             (const u8 *)frame.data, frame.stride);
 		theApp.aviRecorder->AddFrame(bmpBuffer);
 	}
 }
@@ -454,7 +466,7 @@ bool winWriteFilteredScreenshot(const CString &fileName)
 		height = theApp.rect.bottom - theApp.rect.top;
 	}
 
-	const u8 *frame = systemRenderScaledFrame(width, height, false, pix);
+	const u8 *frame = systemRenderScaledFrame(width, height, false, systemPixFrame());
 	if (frame == NULL)
 		return false;
 
@@ -463,7 +475,7 @@ bool winWriteFilteredScreenshot(const CString &fileName)
 
 // `extraFrame` is the interpolated picture to write in front of the real one,
 // or NULL when the file is written at the emulator's own rate.
-static void systemRecordAviFrame(int width, int height, const u8 *extraFrame)
+static void systemRecordAviFrame(int width, int height, const VideoFrame *extraFrame)
 {
 	extern u32 linearSoundFrameCount;
 	extern u32 linearFrameCount;
@@ -525,18 +537,20 @@ static void systemRecordAviFrame(int width, int height, const u8 *extraFrame)
 				// interpolated picture first, so the pair covers the half
 				// frame before this one and then this one.
 				if (extraFrame != NULL)
-					systemWriteAviFrame(extraFrame, width, height);
+					systemWriteAviFrame(*extraFrame);
 
-				systemWriteAviFrame(pix, width, height);
+				systemWriteAviFrame(systemPixFrame());
 			}
 		}
 
 		if (theApp.nvVideoLog)
 		{
 			// convert from whatever bit depth to 16-bit, while stripping away extra pixels
-			assert(width <= BMP_BUFFER_MAX_WIDTH && height <= BMP_BUFFER_MAX_HEIGHT && 16 <= BMP_BUFFER_MAX_DEPTH * 8);
-			utilWriteBMP(bmpBuffer, width, -height, 16, pix);
-			NESVideoLoggingVideo((u8 *)bmpBuffer, width, height, 0x1000000 * 60);
+			const VideoFrame frame = systemPixFrame();
+			assert(frame.width <= BMP_BUFFER_MAX_WIDTH && frame.height <= BMP_BUFFER_MAX_HEIGHT
+			       && 16 <= BMP_BUFFER_MAX_DEPTH * 8);
+			utilWriteBMP(bmpBuffer, frame.width, -frame.height, 16, (const u8 *)frame.data, frame.stride);
+			NESVideoLoggingVideo((u8 *)bmpBuffer, frame.width, frame.height, 0x1000000 * 60);
 		}
 
 		firstFrameLogged = true;
@@ -626,8 +640,10 @@ static bool systemBuildInterpolatedFrame()
 	if (interpolationPix == NULL)
 		interpolationPix = (u8 *)PIX_CALLOC(4 * 241 * 162);
 
-	const int pitch = theApp.filterWidth * (systemColorDepth / 8) + (systemColorDepth == 24 ? 0 : 4);
-	if (videoSink == NULL || !videoSink->replayFrame(interpolationPix, pitch, 128))
+	const VideoFrame real = systemPixFrame();
+	const VideoFrame interp = systemPixFrameIn(interpolationPix);
+
+	if (videoSink == NULL || !videoSink->replayFrame(interpolationPix, real.stride, 128))
 		return false;
 
 	// The on screen display is painted into the frame buffer in the "in game"
@@ -638,7 +654,7 @@ static bool systemBuildInterpolatedFrame()
 	{
 		int copyX, copyY;
 		systemGetLCDResolution(copyX, copyY);
-		DrawTextMessages(&interpolationPix[pitch], pitch, 0, copyY);
+		DrawTextMessages((u8 *)interp.data, real.stride, 0, copyY);
 	}
 
 	// One-shot diagnostic, about two seconds in: says whether the replay
@@ -649,14 +665,16 @@ static bool systemBuildInterpolatedFrame()
 	const bool sample = (built == 120 || built == 300 || built == 600 || built == 900);
 	if (sample && systemColorDepth == 32)
 	{
-		int diff = 0;
-		const u32 *r = (const u32 *)(pix + pitch);
-		const u32 *i = (const u32 *)(interpolationPix + pitch);
-		for (int y = 0; y < 160; y++)
-			for (int x = 0; x < 240; x++)
-				if (r[y * 241 + x] != i[y * 241 + x])
+		const int  perRow = real.stride / 4;
+		int		   diff	  = 0;
+		const u32 *r	  = (const u32 *)real.data;
+		const u32 *i	  = (const u32 *)interp.data;
+		for (int y = 0; y < real.height; y++)
+			for (int x = 0; x < real.width; x++)
+				if (r[y * perRow + x] != i[y * perRow + x])
 					diff++;
-		winlog(_T("frame interpolation: %d of %d pixels differ from the real frame\n"), diff, 240 * 160);
+		winlog(_T("frame interpolation: %d of %d pixels differ from the real frame\n"), diff,
+		       real.width * real.height);
 	}
 	built++;
 
@@ -693,7 +711,7 @@ static void systemPresentBuffer(u8 *buffer)
 
 	pixToPresent = buffer;
 	if (theApp.display)
-		theApp.display->render();
+		theApp.display->render(systemPresentFrame());
 	pixToPresent = NULL;
 }
 
@@ -701,14 +719,15 @@ void systemRenderFrame()
 {
 	++theApp.renderedFrames;
 
+	const VideoFrame frame = systemPixFrame();
+
 	// "in-game" text rendering
 	if (textMethod == 0) // transparent text can only be painted once, so timed messages will not be updated
 	{
-		int pitch = theApp.filterWidth * (systemColorDepth / 8) + (systemColorDepth == 24 ? 0 : 4);
 		int copyW, copyH;
 		systemGetLCDResolution(copyW, copyH);
-		systemRenderLua(&pix[pitch], pitch);
-		DrawTextMessages(&pix[pitch], pitch, 0, copyH);
+		systemRenderLua((u8 *)frame.data, frame.stride);
+		DrawTextMessages((u8 *)frame.data, frame.stride, 0, copyH);
 	}
 
 	VBAUpdateFrameCountDisplay();
@@ -732,19 +751,20 @@ void systemRenderFrame()
 	const bool doubled =
 	    theApp.aviRecording && theApp.aviRecorder != NULL &&
 	    theApp.aviRecorder->wantsInterpolatedFrames();
-	systemRecordAviFrame(copyX, copyY, doubled ? (interpolated ? interpolationPix : pix) : NULL);
+	if (doubled)
+	{
+		// The interpolated picture, or a copy of the real one when the replay
+		// refused to build it: the file needs two pictures either way.
+		const VideoFrame extra = interpolated ? systemPixFrameIn(interpolationPix) : frame;
+		systemRecordAviFrame(copyX, copyY, &extra);
+	}
+	else
+		systemRecordAviFrame(copyX, copyY, NULL);
 
 	// Interframe blending is a temporal filter of its own, so running both would
 	// only smear the picture.  Interpolation wins when it is on.
 	if (!interpolated && theApp.ifbFunction)
-	{
-		if (systemColorDepth == 16)
-			theApp.ifbFunction(pix + theApp.filterWidth * 2 + 4, theApp.filterWidth * 2 + 4,
-			                   theApp.filterWidth, theApp.filterHeight);
-		else
-			theApp.ifbFunction(pix + theApp.filterWidth * 4 + 4, theApp.filterWidth * 4 + 4,
-			                   theApp.filterWidth, theApp.filterHeight);
-	}
+		theApp.ifbFunction((u8 *)frame.data, frame.stride, frame.width, frame.height);
 
 	if (interpolated)
 	{
@@ -771,7 +791,7 @@ void systemRedrawScreen()
 	pixToPresent = NULL;
 
 	if (theApp.display)
-		theApp.display->render();
+		theApp.display->render(systemPresentFrame());
 
 	systemUpdateListeners();
 }

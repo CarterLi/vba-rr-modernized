@@ -928,7 +928,7 @@ public:
 
 	virtual bool initialize();
 	virtual void cleanup();
-	virtual void render();
+	virtual void render(const VideoFrame &frame);
 	virtual void clear();
 	virtual bool changeRenderSize(int w, int h);
 	virtual void resize(int w, int h);
@@ -2175,13 +2175,19 @@ void WgpuDisplay::setOption(const char *option, int value)
 // in the staging rows first, one padded row pitch apart.
 void WgpuDisplay::updateFrameData()
 {
-	u8 *data = pix;
-	int dataPitch = theApp.filterWidth * (systemColorDepth / 8) + (systemColorDepth == 24 ? 0 : 4);
+	// This renderer does not present interpolated frames, so the picture is
+	// always the port's own buffer - described, rather than assumed.
+	const VideoFrame frame = systemPixFrame();
+
+	const u8 *data	  = (const u8 *)frame.data;
+	int		  dataPitch = frame.stride;
 
 	if (textMethod != 0) // do not draw Lua HUD to a video dump
 	{
 		systemClonePixBuffer(osd);
-		data = osd;
+		const VideoFrame osdFrame = systemPixFrameIn(osd);
+		data	  = (const u8 *)osdFrame.data;
+		dataPitch = osdFrame.stride;
 		systemRenderLua((u8 *)data, dataPitch);
 	}
 
@@ -2190,24 +2196,22 @@ void WgpuDisplay::updateFrameData()
 
 	if (theApp.filterFunction)
 	{
-		theApp.filterFunction(data + dataPitch,
+		theApp.filterFunction((u8 *)data,
 		                      dataPitch,
 		                      (u8 *)theApp.delta,
 		                      stagingFrame,
 		                      stagingSourceRowBytes,
-		                      theApp.filterWidth,
-		                      theApp.filterHeight);
+		                      frame.width,
+		                      frame.height);
 	}
 	else
 	{
-		int copyX, copyY;
-		systemGetLCDResolution(copyX, copyY);
+		int copyY = frame.height;
 
-		int bytesPerPixel = systemColorDepth / 8;
-		int srcPitch      = dataPitch;
-		const u8 *srcRow  = data + srcPitch;
+		int bytesPerPixel = frame.bpp;
+		const u8 *srcRow  = data;
 		u8 *dstRow        = stagingFrame;
-		int rowBytes      = copyX * bytesPerPixel;
+		int rowBytes      = frame.width * bytesPerPixel;
 		if (rowBytes > stagingSourceRowBytes)
 			rowBytes = stagingSourceRowBytes;
 
@@ -2219,7 +2223,7 @@ void WgpuDisplay::updateFrameData()
 		for (int y = 0; y < copyY; y++)
 		{
 			memcpy(dstRow, srcRow, rowBytes);
-			srcRow += srcPitch;
+			srcRow += dataPitch;
 			dstRow += stagingSourceRowBytes;
 		}
 	}
@@ -2933,7 +2937,7 @@ bool WgpuDisplay::drawAndPresent(bool clearOnly)
 	return presented;
 }
 
-void WgpuDisplay::render()
+void WgpuDisplay::render(const VideoFrame &frame)
 {
 	if (surface == NULL || device == NULL)
 		return;

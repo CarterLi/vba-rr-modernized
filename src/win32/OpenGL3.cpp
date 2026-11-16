@@ -1704,7 +1704,7 @@ private:
 	void createOverlayTexture(int w, int h);
 	void releaseTextures();
 	void updateFiltering();
-	void uploadFrame();
+	void uploadFrame(const VideoFrame &frame);
 	void setQuadVertices(float u0, float v0, float u1, float v1, bool flip);
 	void drawStrip(bool blend);
 	void drawQuad(GLuint texture, float u0, float v0, float u1, float v1, bool flip, bool blend);
@@ -1720,7 +1720,7 @@ public:
 
 	virtual bool initialize();
 	virtual void cleanup();
-	virtual void render();
+	virtual void render(const VideoFrame &frame);
 	virtual void clear();
 	virtual bool changeRenderSize(int w, int h);
 	virtual void resize(int w, int h);
@@ -2312,7 +2312,7 @@ void OpenGL33Display::drawQuad(GLuint texture, float u0, float v0, float u1, flo
 // Direct3D 11 backend uses.  The first row of a frame buffer is the border row
 // the filters read above the frame, so the frame itself starts one row further
 // in.
-void OpenGL33Display::uploadFrame()
+void OpenGL33Display::uploadFrame(const VideoFrame &frame)
 {
 	// Take the other frame texture, so the upload below does not have to wait
 	// for the draw of the previous frame to be done reading the one it lands
@@ -2321,19 +2321,21 @@ void OpenGL33Display::uploadFrame()
 	frameTextureIndex = (frameTextureIndex + 1) % FRAME_TEXTURE_COUNT;
 	frameTexture      = frameTextures[frameTextureIndex];
 
-	// The interpolated frame and the real one have the same layout, so only the
-	// buffer changes between the two swaps.
-	u8 *data = pixToPresent ? pixToPresent : pix;
-	int dataPitch = theApp.filterWidth * 4 + 4;
+	// The interpolated frame and the real one come in described the same way,
+	// so only the buffer changes between the two uploads.
+	VideoFrame source = frame;
 
 	if (textMethod != 0) // do not draw Lua HUD to a video dump
 	{
 		systemClonePixBuffer(osd);
-		data = osd;
-		systemRenderLua((u8 *)data, dataPitch);
+		source = systemPixFrameIn(osd);
+		systemRenderLua((u8 *)source.data, source.stride);
 	}
 
-	u8 *image = data + dataPitch;
+	u8 *data	  = (u8 *)source.data;
+	int dataPitch = source.stride;
+
+	u8 *image	   = data;
 	int imagePitch = dataPitch;
 
 	int rectWidth  = theApp.rect.right - theApp.rect.left;
@@ -2341,15 +2343,15 @@ void OpenGL33Display::uploadFrame()
 
 	if (theApp.filterFunction)
 	{
-		theApp.filterFunction(data + dataPitch,
+		theApp.filterFunction(data,
 		                      dataPitch,
 		                      (u8 *)theApp.delta,
 		                      filterData,
 		                      rectWidth * 4,
-		                      theApp.filterWidth,
-		                      theApp.filterHeight);
+		                      source.width,
+		                      source.height);
 
-		image      = filterData;
+		image	   = filterData;
 		imagePitch = rectWidth * 4;
 	}
 
@@ -2889,7 +2891,7 @@ void OpenGL33Display::drawOverlay()
 	drawQuad(overlayTexture, 0.0f, 0.0f, 1.0f, 1.0f, false, true);
 }
 
-void OpenGL33Display::render()
+void OpenGL33Display::render(const VideoFrame &frame)
 {
 	if (hglrc == NULL)
 		return;
@@ -2897,7 +2899,7 @@ void OpenGL33Display::render()
 	if (frameTexture == 0 || frameWidth == 0 || frameHeight == 0)
 		return;
 
-	uploadFrame();
+	uploadFrame(frame);
 
 	GLuint source = frameTexture;
 	bool   flip   = false;

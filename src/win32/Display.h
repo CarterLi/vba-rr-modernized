@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "../common/VideoFrame.h"
+
 enum DISPLAY_TYPE
 {
 	GDI         = 0,
@@ -27,7 +29,12 @@ public:
 
 	virtual bool initialize() = 0;
 	virtual void cleanup()    = 0;
-	virtual void render()     = 0;
+	// The picture arrives described: where the first visible pixel is, how far
+	// apart its rows are, how wide it is and how many bits a pixel takes.  The
+	// backends used to recompute that from theApp.filterWidth, which describes
+	// the LCD and not the buffer a renderer may have drawn at 2x.  See
+	// src/common/VideoFrame.h.
+	virtual void render(const VideoFrame &frame) = 0;
 	virtual void clear() = 0;
 	virtual bool changeRenderSize(int w, int h) { return true; };
 	virtual void resize(int w, int h) {};
@@ -54,5 +61,10 @@ public:
 	// there.  See documentation/frame-interpolation.md.
 	virtual bool supportsInterpolation() { return false; };
 };
+
+// The picture to present right now: the renderer's own frame, or the
+// interpolated one while the port is showing that.  Implemented in
+// WinSystem.cpp, next to the buffer it describes.
+VideoFrame systemPresentFrame();
 
 #endif // VBA_WIN32_DISASSEMBLE_H

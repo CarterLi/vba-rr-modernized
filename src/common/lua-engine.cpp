@@ -36,6 +36,7 @@ using std::map;
 
 #include "../Port.h"
 #include "System.h"
+#include "VideoFrame.h"
 #include "movie.h"
 #include "../common/SystemGlobals.h"
 #include "../gba/GBA.h"
@@ -3420,8 +3421,11 @@ static int gui_getpixel(lua_State *L)
 	systemGetLCDResolution(pixWidth, pixHeight);
 	systemGetLCDBaseSize(scrWidth, scrHeight);
 	systemGetLCDBaseOffset(scrOffsetX, scrOffsetY);
-	int pitch = pixWidth * (systemColorDepth / 8) + (systemColorDepth == 24 ? 0 : 4);
-	++scrOffsetY; // FIXME: don't know why it's needed
+
+	// The descriptor starts at the first visible pixel, so the border row the
+	// buffer keeps above the picture is already accounted for.
+	const VideoFrame frame = systemPixFrame();
+	const int		pitch = frame.stride;
 
 	if (!(x >= 0 && y >= 0 && x < scrWidth && y < scrHeight) /*!gui_check_boundary(x,y)*/)
 	{
@@ -3435,7 +3439,7 @@ static int gui_getpixel(lua_State *L)
 		{
 		case 16:
 			{
-				uint16 *screen	 = (uint16 *) (&pix[scrOffsetY * pitch + scrOffsetX * 2]);
+				uint16 *screen	 = (uint16 *) ((const u8 *)frame.data + scrOffsetY * pitch + scrOffsetX * 2);
 				uint16	pixColor = screen[y * pitch / 2 + x];
 				lua_pushinteger(L, (pixColor >> 8) & 0xF8); // red
 				lua_pushinteger(L, (pixColor >> 3) & 0xFC); // green
@@ -3444,7 +3448,7 @@ static int gui_getpixel(lua_State *L)
 			break;
 		case 24:
 			{
-				uint8 *screen = &pix[scrOffsetY * pitch + scrOffsetX * 3];
+				const uint8 *screen = (const u8 *)frame.data + scrOffsetY * pitch + scrOffsetX * 3;
 				lua_pushinteger(L, screen[y * pitch + x * 3 + 2]); // red
 				lua_pushinteger(L, screen[y * pitch + x * 3 + 1]); // green
 				lua_pushinteger(L, screen[y * pitch + x * 3 + 0]); // blue
@@ -3452,7 +3456,7 @@ static int gui_getpixel(lua_State *L)
 			break;
 		case 32:
 			{
-				uint8 *screen = &pix[scrOffsetY * pitch + scrOffsetX * 4];
+				const uint8 *screen = (const u8 *)frame.data + scrOffsetY * pitch + scrOffsetX * 4;
 				lua_pushinteger(L, screen[y * pitch + x * 4 + 2]); // red
 				lua_pushinteger(L, screen[y * pitch + x * 4 + 1]); // green
 				lua_pushinteger(L, screen[y * pitch + x * 4 + 0]); // blue
@@ -3500,11 +3504,11 @@ static int gui_gdscreenshot(lua_State *L)
 	systemGetLCDBaseSize(width, height);
 	systemGetLCDBaseOffset(xofs, yofs);
 
-	++yofs; // FIXME: don't know why it's needed
-
-	//int pitch = (((ppl * systemColorDepth + 7)>>3)+3)&~3;
-	int	   pitch  = ppl * (systemColorDepth / 8) + (systemColorDepth == 24 ? 0 : 4);
-	uint8 *screen = &pix[yofs * pitch + xofs * (systemColorDepth / 8)];
+	// The descriptor starts at the first visible pixel: the border row above
+	// the picture is part of the layout it describes, not an offset to add.
+	const VideoFrame frame  = systemPixFrame();
+	const int	   pitch  = frame.stride;
+	const uint8 *screen = (const u8 *)frame.data + yofs * pitch + xofs * frame.bpp;
 
 	int	  size = 11 + width * height * 4;
 	char *str  = new char[size + 1];
@@ -3535,7 +3539,7 @@ static int gui_gdscreenshot(lua_State *L)
 	int x, y;
 	for (y = 0; y < height; y++)
 	{
-		uint8 *s = &screen[y * pitch];
+		const uint8 *s = screen + y * pitch;
 		for (x = 0; x < width; x++, s += systemColorDepth / 8)
 		{
 			uint8 r, g, b;
@@ -5277,7 +5281,7 @@ void VBALuaFrameBoundary(void)
 // assumes for every other narrow string as well.
 //
 // Guessing is deliberately not attempted.  A .lua file has no other marker and
-// the bytes alone cannot decide the question - "中文" in GBK is a legal UTF-8
+// the bytes alone cannot decide the question - "??" in GBK is a legal UTF-8
 // sequence too - so a heuristic would turn some scripts into garbage instead of
 // leaving them exactly as they behaved before UTF-8 was supported.
 // ---------------------------------------------------------------------------
@@ -5502,8 +5506,8 @@ bool VbaLuaState::load(const char *filename)
 	extern int textMethod;
 	if (textMethod == 0)
 	{
-		int pitch = lua_host::filterWidth() * (systemColorDepth / 8) + (systemColorDepth == 24 ? 0 : 4);
-		systemRenderLua(&pix[pitch], pitch);
+		const VideoFrame frame = systemPixFrame();
+		systemRenderLua((u8 *)frame.data, frame.stride);
 	}
 
 	// We're done.

@@ -4,23 +4,7 @@
 #pragma once
 
 #include "../Port.h"
-
-// One frame of video as a renderer produced it.
-//
-// `data` points at the first visible pixel.  A renderer that keeps the port's
-// over-read border - the software one does: a row above the picture and a few
-// bytes past the right edge, for the CPU pixel filters - says so with
-// hasBorderPadding.  Anything that walks past the edges has to ask first.
-struct VideoFrame
-{
-	const void *data;
-	int			width;
-	int			height;
-	int			stride;				// bytes per row
-	int			bpp;				// 2, 3 or 4
-	bool		bottomUp;			// GL readback and AVI rows are bottom up
-	bool		hasBorderPadding;
-};
+#include "../common/VideoFrame.h"
 
 // Everything the emulator needs to draw a GBA frame, behind one interface.
 //

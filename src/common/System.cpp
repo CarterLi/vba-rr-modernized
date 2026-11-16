@@ -1,5 +1,6 @@
 #include "System.h"
 #include "SystemGlobals.h"
+#include "VideoFrame.h"
 #include "inputGlobal.h"
 #include "../gb/gbGlobals.h"
 #include "../gba/GBAGlobals.h"
@@ -498,6 +499,48 @@ void systemGetLCDBaseOffset(int32 &xofs, int32 &yofs)
 void systemClonePixBuffer(u8 *dst)
 {
 	memcpy(dst, pix, systemIsRunningGBA() ? pixBufferSize : gbPixBufferSize);
+}
+
+// The layout of `pix`, in one place.  Every consumer of the raw frame - the
+// display backends, the AVI writer, the on screen text, Lua, the screenshot
+// code - used to recompute it from theApp.filterWidth, which describes the LCD
+// rather than the buffer.  The two agree today; they stop agreeing the moment
+// a renderer draws at 2x, so the buffer describes itself instead.
+//
+// The row is one pixel wider than the picture at 16 and 32 bpp, and one blank
+// row sits above it: the CPU pixel filters read both.  At 24 bpp the GB and
+// GBA cores both write the rows tightly, with no border at all.
+VideoFrame systemPixFrame()
+{
+	int width = 0, height = 0;
+	systemGetLCDResolution(width, height);
+
+	int bpp = systemColorDepth / 8;
+	if (bpp != 2 && bpp != 3 && bpp != 4)
+		bpp = 4;
+
+	VideoFrame f;
+	f.width			   = width;
+	f.height		   = height;
+	f.bpp			   = bpp;
+	f.bottomUp		   = false;
+	f.hasBorderPadding = bpp != 3;
+	f.stride		   = bpp == 3 ? width * 3 : width * bpp + 4;
+	f.data			   = pix ? (const void *)(pix + (bpp == 3 ? 0 : f.stride)) : NULL;
+	return f;
+}
+
+VideoFrame systemPixFrameIn(const u8 *buffer)
+{
+	VideoFrame f = systemPixFrame();
+
+	// Keep the offset the border row adds; a clone of `pix` has it too.
+	if (pix != NULL && buffer != NULL && f.data != NULL)
+		f.data = buffer + ((const u8 *)f.data - pix);
+	else
+		f.data = buffer;
+
+	return f;
 }
 
 // sound

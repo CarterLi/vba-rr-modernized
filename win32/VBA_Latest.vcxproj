@@ -1189,6 +1189,7 @@ call "$(ProjectDir)defaultconfig\CopyWgpu.bat" "$(Platform)" "$(OutDir)"</Comman
     <ClInclude Include="..\src\common\movie.h" />
     <ClInclude Include="..\src\common\nesvideos-piece.h" />
     <ClInclude Include="..\src\common\SystemGlobals.h" />
+    <ClInclude Include="..\src\common\VideoFrame.h" />
     <ClInclude Include="..\src\common\OsdOverlay.h" />
     <ClInclude Include="..\src\filters\filters.h" />
     <ClInclude Include="..\src\filters\xbrz.h" />

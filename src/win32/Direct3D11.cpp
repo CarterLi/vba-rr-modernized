@@ -404,7 +404,7 @@ public:
 
 	virtual bool initialize();
 	virtual void cleanup();
-	virtual void render();
+	virtual void render(const VideoFrame &frame);
 	virtual void clear();
 	virtual bool changeRenderSize(int w, int h);
 	virtual void resize(int w, int h);
@@ -2049,7 +2049,7 @@ void Direct3D11Display::drawQuad(ID3D11ShaderResourceView *srv, D3D11VERTEX *ver
 	pContext->Draw(4, 0);
 }
 
-void Direct3D11Display::render()
+void Direct3D11Display::render(const VideoFrame &frame)
 {
 	if (pDevice == NULL || pContext == NULL || pSwapChain == NULL)
 		return;
@@ -2064,16 +2064,16 @@ void Direct3D11Display::render()
 		calculateVertices();
 	}
 
-	// The interpolated frame and the real one have the same layout, so the only
-	// thing that changes between the two presents is which buffer is uploaded.
-	u8 *data = pixToPresent ? pixToPresent : pix;
-	int dataPitch = theApp.filterWidth * (systemColorDepth / 8) + (systemColorDepth == 24 ? 0 : 4);
+	// The interpolated frame and the real one come in described the same way,
+	// so the only thing that changes between the two presents is which buffer
+	// is uploaded.
+	VideoFrame source = frame;
 
 	if (textMethod != 0) // do not draw Lua HUD to a video dump
 	{
 		systemClonePixBuffer(osd);
-		data = osd;
-		systemRenderLua((u8 *)data, dataPitch);
+		source = systemPixFrameIn(osd);
+		systemRenderLua((u8 *)source.data, source.stride);
 	}
 
 	if (pFrameTexture != NULL)
@@ -2083,31 +2083,27 @@ void Direct3D11Display::render()
 		{
 			if (theApp.filterFunction)
 			{
-				theApp.filterFunction(data + dataPitch,
-				                      dataPitch,
+				theApp.filterFunction((u8 *)source.data,
+				                      source.stride,
 				                      (u8 *)theApp.delta,
 				                      (u8 *)mapped.pData,
 				                      mapped.RowPitch,
-				                      theApp.filterWidth,
-				                      theApp.filterHeight);
+				                      source.width,
+				                      source.height);
 			}
 			else
 			{
-				int copyX, copyY;
-				systemGetLCDResolution(copyX, copyY);
-
-				int bytesPerPixel = systemColorDepth / 8;
-				int srcPitch      = dataPitch;
-				const u8 *srcRow  = data + srcPitch;
-				u8 *dstRow        = (u8 *)mapped.pData;
-				int rowBytes      = copyX * bytesPerPixel;
+				const int bytesPerPixel = source.bpp;
+				const u8 *srcRow		= (const u8 *)source.data;
+				u8 *	  dstRow		= (u8 *)mapped.pData;
+				int		  rowBytes		= source.width * bytesPerPixel;
 				if (rowBytes > (int)mapped.RowPitch)
 					rowBytes = (int)mapped.RowPitch;
 
-				for (int y = 0; y < copyY; y++)
+				for (int y = 0; y < source.height; y++)
 				{
 					memcpy(dstRow, srcRow, rowBytes);
-					srcRow += srcPitch;
+					srcRow += source.stride;
 					dstRow += mapped.RowPitch;
 				}
 			}

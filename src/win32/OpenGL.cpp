@@ -65,7 +65,7 @@ public:
 
 	virtual bool initialize();
 	virtual void cleanup();
-	virtual void render();
+	virtual void render(const VideoFrame &frame);
 	virtual void clear();
 	virtual bool changeRenderSize(int w, int h);
 	virtual void resize(int w, int h);
@@ -266,27 +266,28 @@ void OpenGLDisplay::clear()
 	theApp.winRenderWnd()->ReleaseDC(dc);
 }
 
-void OpenGLDisplay::render()
+void OpenGLDisplay::render(const VideoFrame &frame)
 {
 	void (*filterFunction)(u8 *, u32, u8 *, u8 *, u32, int, int) = theApp.filterFunction;
-	int  filterWidth = theApp.filterWidth, filterHeight = theApp.filterHeight;
+	int  filterWidth = frame.width, filterHeight = frame.height;
 
 	int rectWidth = theApp.rect.right - theApp.rect.left, dataHeight = theApp.rect.bottom - theApp.rect.top;
 	int filterPitch = rectWidth * 4;
 
-	u8 *data = pix;
-	int dataPitch = filterWidth * 4 + 4;
-
+	VideoFrame source = frame;
 	if (textMethod != 0) // do not draw Lua HUD to a video dump
 	{
 		systemClonePixBuffer(osd);
-		data = osd;
-		systemRenderLua((u8 *)data, dataPitch);
+		source = systemPixFrameIn(osd);
+		systemRenderLua((u8 *)source.data, source.stride);
 	}
+
+	u8 *data	  = (u8 *)source.data;
+	int dataPitch = source.stride;
 
 	if (filterFunction)
 	{
-		filterFunction(data + dataPitch,
+		filterFunction(data,
 		               dataPitch,
 		               (u8 *)theApp.delta,
 		               (u8 *)filterData,
@@ -294,7 +295,7 @@ void OpenGLDisplay::render()
 		               filterWidth,
 		               filterHeight);
 
-		data = filterData;
+		data	  = filterData;
 		dataPitch = filterPitch;
 	}
 
@@ -328,15 +329,10 @@ void OpenGLDisplay::render()
 	}
 
 	// Texturemap complete texture to surface so we have free scaling
-	// and antialiasing
-	if (filterFunction)
-	{
-		glPixelStorei(GL_UNPACK_ROW_LENGTH, rectWidth);
-	}
-	else
-	{
-		glPixelStorei(GL_UNPACK_ROW_LENGTH, theApp.sizeX + 1);
-	}
+	// and antialiasing.  The row length is the frame's stride in pixels: one
+	// row padding pixel when the frame comes straight from the buffer, none
+	// when a CPU filter produced it.
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, dataPitch / source.bpp);
 
 	// The picture is drawn from whichever texture is current, so it is named
 	// here rather than left to be whatever the last call happened to bind.

@@ -22,7 +22,9 @@ typedef struct
 	int	  size;
 } variable_desc;
 
-extern void utilWriteBMP(u8 *out, int w, int h, int dstDepth, const u8 *in);
+// `in` is the first visible pixel and `pitch` its row stride in bytes; the
+// result is a bottom-up 24-bit DIB.
+extern void utilWriteBMP(u8 *out, int w, int h, int dstDepth, const u8 *in, int pitch);
 extern bool utilWriteImageFile(const char *fileName, int w, int h, const u8 *pix);
 // Puts up the message for a failed image save; `fileName` is the one that could
 // not be written.  Shared by the screenshot path and the viewer dialogs.

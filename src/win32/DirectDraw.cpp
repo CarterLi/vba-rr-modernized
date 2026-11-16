@@ -42,7 +42,7 @@ public:
 
 	virtual bool initialize();
 	virtual void cleanup();
-	virtual void render();
+	virtual void render(const VideoFrame &frame);
 	virtual void clear();
 	virtual bool changeRenderSize(int w, int h);
 	virtual DISPLAY_TYPE getType() { return DIRECT_DRAW; };
@@ -460,7 +460,7 @@ void DirectDrawDisplay::clear()
 	ddsPrimary->Blt(&theApp.dest, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
 }
 
-void DirectDrawDisplay::render()
+void DirectDrawDisplay::render(const VideoFrame &frame)
 {
 	HRESULT hret;
 
@@ -514,13 +514,15 @@ void DirectDrawDisplay::render()
 		}
 	}
 
-	u8 *data = pix;
-	int dataPitch = theApp.filterWidth * (systemColorDepth / 8) + (systemColorDepth == 24 ? 0 : 4);
+	const u8 *data	  = (const u8 *)frame.data;
+	int		  dataPitch = frame.stride;
 
 	if (textMethod != 0) // do not draw Lua HUD to a video dump
 	{
 		systemClonePixBuffer(osd);
-		data = osd;
+		const VideoFrame osdFrame = systemPixFrameIn(osd);
+		data	  = (const u8 *)osdFrame.data;
+		dataPitch = osdFrame.stride;
 		systemRenderLua((u8 *)data, dataPitch);
 	}
 
@@ -528,29 +530,26 @@ void DirectDrawDisplay::render()
 	{
 		if (theApp.filterFunction)
 		{
-			(*theApp.filterFunction)(data + dataPitch,
+			(*theApp.filterFunction)((u8 *)data,
 			                         dataPitch,
 			                         (u8 *)theApp.delta,
 			                         (u8 *)ddsDesc.lpSurface,
 			                         ddsDesc.lPitch,
-			                         theApp.filterWidth,
-			                         theApp.filterHeight);
+			                         frame.width,
+			                         frame.height);
 		}
 		else
 		{
-			int copyX, copyY;
-			systemGetLCDResolution(copyX, copyY);
-			
-			// Copy the frame straight into the locked surface.  The source buffer
-			// carries a one row border and, except at 24 bpp, two extra pixels
-			// per row, so skip the first row and walk the real stride.
-			const int bytesPerPixel = systemColorDepth / 8;
-			const int rowBytes = copyX * bytesPerPixel;
-			const u8 *src = data + dataPitch;
-			u8 *dst = (u8 *)ddsDesc.lpSurface;
-			const int dstPitch = ddsDesc.lPitch;
+			// Copy the frame straight into the locked surface, one visible row
+			// at a time; the descriptor already points past the border row and
+			// knows how far apart the rows are.
+			const int bytesPerPixel = frame.bpp;
+			const int rowBytes		= frame.width * bytesPerPixel;
+			const u8 *src			= data;
+			u8 *	  dst			= (u8 *)ddsDesc.lpSurface;
+			const int dstPitch		= ddsDesc.lPitch;
 
-			for (int y = 0; y < copyY; ++y)
+			for (int y = 0; y < frame.height; ++y)
 			{
 				memcpy(dst, src, rowBytes);
 				src += dataPitch;

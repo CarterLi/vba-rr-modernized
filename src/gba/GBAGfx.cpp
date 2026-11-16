@@ -200,9 +200,9 @@ static void gfxBuildInterpOam(u8 *dst, const u8 *older, const u8 *newer, int t)
 
 // Replays the display for every line with the two rings interpolated by `t`
 // (0 = older frame, 256 = newer frame) and writes the result into `dst`, which
-// must have the same layout as `pix`: 241 pixels per row, the picture starting
-// one row in, so the filters can read past the edges.
-bool gfxReplayInterpolatedFrame(u8 *dst, int t)
+// must have the same layout as `pix`: the picture starting one row in, rows
+// `dstStride` bytes apart, so the filters can read past the edges.
+bool gfxReplayInterpolatedFrame(u8 *dst, int dstStride, int t)
 {
 	if (dst == NULL || gfxInterpolationMode == 0 || gfxRingFrames < 2)
 		return false;
@@ -210,6 +210,8 @@ bool gfxReplayInterpolatedFrame(u8 *dst, int t)
 	const int bytesPerPixel = systemColorDepth / 8;
 	if (bytesPerPixel != 2 && bytesPerPixel != 4)
 		return false; // 24 bpp has a different row layout, see CPUDrawPixLine()
+	if (dstStride < 240 * bytesPerPixel)
+		return false;
 
 	const int newerIdx = gfxRingCur ^ 1;
 	const int olderIdx = gfxRingCur;
@@ -315,14 +317,14 @@ bool gfxReplayInterpolatedFrame(u8 *dst, int t)
 
 		if (bytesPerPixel == 2)
 		{
-			u16 *d = (u16 *)dst + 241 * (y + 1);
+			u16 *d = (u16 *)(dst + (size_t)dstStride * (y + 1));
 			for (int x = 0; x < 240; x++)
 				d[x] = systemColorMap16[lineMix[x] & 0xFFFF];
 			d[240] = 0; // filters read one pixel past the edge
 		}
 		else
 		{
-			u32 *d = (u32 *)dst + 241 * (y + 1);
+			u32 *d = (u32 *)(dst + (size_t)dstStride * (y + 1));
 			for (int x = 0; x < 240; x++)
 				d[x] = systemColorMap32[lineMix[x] & 0xFFFF];
 		}
@@ -378,15 +380,19 @@ bool gfxReplayInterpolatedFrame(u8 *dst, int t)
 // copied into pix at a time.  See documentation/highres.md.
 
 // Copies lineMix into the row of pix this scanline owns.  Lifted out of both
-// cores so there is one copy; the layout is the port's, one border row above the
-// picture followed by 241 pixels per row.
+// cores so there is one copy; the layout is the port's, one border row above
+// the picture followed by one row padding pixel - see systemPixFrame().
 static void gfxDrawPixLine()
 {
 	switch (systemColorDepth)
 	{
 	case 16:
 	{
-		u16 *dest = (u16 *)pix + 241 * (VCOUNT + 1);
+		// 242 pixels per row, not 241: at 16 bpp the row padding the filters
+		// and the port's frame layout ask for is two pixels wide (240*2 + 4
+		// bytes), so writing 241 sheared the picture and made the AVI writer
+		// read the wrong rows.  See systemPixFrame().
+		u16 *dest = (u16 *)pix + 242 * (VCOUNT + 1);
 		for (int x = 0; x < 240; )
 		{
 			*dest++ = systemColorMap16[lineMix[x++] & 0xFFFF];
@@ -512,38 +518,23 @@ namespace
 
 		const VideoFrame &frame() const
 		{
-			VideoFrame &f = m_frame;
-			const int	bpp = systemColorDepth / 8;
-
-			f.width			   = 240;
-			f.height		   = 160;
-			f.bpp			   = bpp;
-			f.bottomUp		   = false;
-			f.hasBorderPadding = bpp != 3;
-			if (bpp == 3)
-			{
-				// 24 bpp has neither a border row nor a padded pitch.
-				f.stride = 240 * 3;
-				f.data	 = m_pix;
-			}
-			else
-			{
-				// 241 pixels per row, the border row first (gfxDrawPixLine).
-				f.stride = 241 * bpp;
-				f.data	 = m_pix ? m_pix + f.stride : NULL;
-			}
-			return f;
+			// The software renderer draws straight into the port's buffer, so
+			// what it presents is exactly `pix` - and systemPixFrame() is the
+			// one place that knows that buffer's layout.
+			m_frame = systemPixFrame();
+			return m_frame;
 		}
 
-		bool attachPix(u8 *p)
+		bool attachPix(u8 *)
 		{
-			m_pix = p;
+			// Nothing to switch to: this renderer already draws into the
+			// buffer the core hands over.
 			return true;
 		}
 		void syncPix() {}
 
 		bool needsReplay() const { return true; }
-		bool replayFrame(u8 *dst, int, int t) { return gfxReplayInterpolatedFrame(dst, t); }
+		bool replayFrame(u8 *dst, int dstStride, int t) { return gfxReplayInterpolatedFrame(dst, dstStride, t); }
 
 		// Which of mode0..mode5 the line renderer is, and whether it has to do
 		// windows and effects.  This used to live in the cores, twice.
@@ -635,7 +626,6 @@ namespace
 		}
 
 	private:
-		u8 *			   m_pix = NULL;
 		mutable VideoFrame m_frame;
 	};
 
