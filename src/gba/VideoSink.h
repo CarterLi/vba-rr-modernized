@@ -26,6 +26,11 @@
 //   * The 1x buffer handed to attachPix() is the one the rest of the emulator
 //     consumes - saves, AVI, Lua, the on screen text, -hashtrace.  Its layout
 //     is part of the save format and must not change.
+//
+//   * Output never feeds back.  What frame() returns is not an input to the
+//     next frame.  A sink that accumulates across frames - temporal upscaling,
+//     blending with the previous picture - has become renderer state, and then
+//     a state load or a replay no longer agrees with the run that recorded it.
 class GBAVideoSink
 {
 public:
