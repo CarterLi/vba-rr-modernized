@@ -433,6 +433,7 @@ private:
 	bool initializeOffscreen(int w, int h);
 	void createOverlayTarget(int w, int h);
 	void updateFiltering(int filter);
+	void presentBlackFrame();
 	void calculateVertices();
 	void drawQuad(ID3D11ShaderResourceView *srv, D3D11VERTEX *quad, bool blend,
 	              ID3D11PixelShader *pixelShader = NULL);
@@ -684,7 +685,13 @@ bool Direct3D11Display::createDevice()
 
 	featureLevel = obtained;
 
-	return createSwapChain() && createBackBufferViews();
+	if (!createSwapChain() || !createBackBufferViews())
+		return false;
+
+	// The window is on screen before the first frame is emulated: paint it
+	// black now instead of letting the swap chain's undefined content show.
+	presentBlackFrame();
+	return true;
 }
 
 // A flip model swap chain does not copy the back buffer into a redirection
@@ -831,6 +838,28 @@ bool Direct3D11Display::createBackBufferViews()
 	HRESULT hr = pDevice->CreateRenderTargetView(backBuffer, NULL, &pRTV);
 	backBuffer->Release();
 	return SUCCEEDED(hr);
+}
+
+// A flip model swap chain is composed by the window manager straight from its
+// back buffers, and a buffer that has never been drawn to holds whatever the
+// allocation held.  That is what the window shows from the moment the swap
+// chain exists - and again after ResizeBuffers - until the first frame is
+// presented, which on some drivers is a flash of colour in an otherwise black
+// window.  Clearing and presenting once makes that first picture black and
+// deterministic.  The view has to be re-acquired afterwards because presenting
+// rotates the buffers in the flip model.
+void Direct3D11Display::presentBlackFrame()
+{
+	if (pContext == NULL || pRTV == NULL || pSwapChain == NULL)
+		return;
+
+	const float black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	pContext->OMSetRenderTargets(1, &pRTV, NULL);
+	pContext->ClearRenderTargetView(pRTV, black);
+	pSwapChain->Present(0, 0);
+
+	if (flipModel)
+		createBackBufferViews();
 }
 
 bool Direct3D11Display::createShaders()
@@ -2371,6 +2400,11 @@ void Direct3D11Display::resize(int w, int h)
 	createOverlayTarget(w, h);
 
 	calculateVertices();
+
+	// ResizeBuffers leaves the new buffers undefined, and the window shows
+	// them until the next frame: black is the honest picture for that moment
+	// (see presentBlackFrame()).
+	presentBlackFrame();
 }
 
 bool Direct3D11Display::changeRenderSize(int w, int h)
