@@ -12,8 +12,8 @@
 // text, Lua and the interpolated frame - which is only correct while the
 // renderer draws at the LCD's own size.  A renderer that draws higher has to
 // be able to say so, so the geometry travels with the pixels instead.  See
-// src/gba/VideoSink.h for the renderer side and documentation/highres.md for
-// why the two outputs are kept apart.
+// src/gba/VideoSink.h for the renderer side and documentation/video-sink.md
+// for why the two outputs are kept apart.
 //
 // `data` points at the first visible pixel.  A buffer that keeps the port's
 // over-read border - one blank row above the picture and, at 16 and 32 bpp,
@@ -33,7 +33,7 @@ struct VideoFrame
 
 // The 1x picture the rest of the emulator reads: `pix`.  Its size and row
 // stride are part of the save format, so they do not move when a renderer
-// draws at 2x or more - see documentation/highres.md.
+// draws at 2x or more - see documentation/video-sink.md.
 VideoFrame systemPixFrame();
 
 // The same picture, in another buffer that has the layout of `pix`: the copy

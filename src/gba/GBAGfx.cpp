@@ -377,7 +377,7 @@ bool gfxReplayInterpolatedFrame(u8 *dst, int dstStride, int t)
 // can be added without touching them.  This file holds the software one - the
 // renderer the project has always had: the mode renderers fill line0..line3 and
 // lineOBJ, the "All" variants mix them into lineMix, and one scanline of that is
-// copied into pix at a time.  See documentation/highres.md.
+// copied into pix at a time.  See documentation/video-sink.md.
 
 // Copies lineMix into the row of pix this scanline owns.  Lifted out of both
 // cores so there is one copy; the layout is the port's, one border row above

@@ -34,7 +34,6 @@ private:
 	// picture is there and before the text is drawn on top of it, and the
 	// text - nine TextOut calls per line, an outline and a fill - then shows
 	// up as a black outline for one refresh and as nothing for the next.
-	// See documentation/highres.md 6.12.
 	HDC		m_backDC;
 	HBITMAP m_backBitmap;
 	HBITMAP m_backOld;
