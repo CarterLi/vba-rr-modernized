@@ -429,6 +429,17 @@ static u8 *systemRenderScaledFrame(int outWidth, int outHeight, bool bottomUp, c
 	return scaled;
 }
 
+// The recorder holds one BMP sized for a 1x picture.  A frame that does not fit
+// it used to be caught by an assert, which a release build compiles out, so the
+// pixels were written past the end of the buffer instead; this checks the same
+// bounds at run time and leaves the frame out.
+static bool systemFrameFitsBmpBuffer(const VideoFrame &frame)
+{
+	return frame.data != NULL && frame.width > 0 && frame.height > 0 &&
+	       frame.width <= BMP_BUFFER_MAX_WIDTH && frame.height <= BMP_BUFFER_MAX_HEIGHT &&
+	       frame.bpp <= BMP_BUFFER_MAX_DEPTH;
+}
+
 // Hands one frame to the recorder.  The descriptor also covers the
 // interpolated picture, so both go through the same path.
 static void systemWriteAviFrame(const VideoFrame &frame)
@@ -443,9 +454,18 @@ static void systemWriteAviFrame(const VideoFrame &frame)
 	}
 	else
 	{
-		assert(
-			frame.width <= BMP_BUFFER_MAX_WIDTH && frame.height <= BMP_BUFFER_MAX_HEIGHT
-			&& frame.bpp <= BMP_BUFFER_MAX_DEPTH);
+		if (!systemFrameFitsBmpBuffer(frame))
+		{
+			static bool logged = false;
+			if (!logged)
+			{
+				winlog(_T("avi: %dx%d does not fit the %dx%d recorder buffer, the frame is not written\n"),
+				       frame.width, frame.height, BMP_BUFFER_MAX_WIDTH, BMP_BUFFER_MAX_HEIGHT);
+				logged = true;
+			}
+			return;
+		}
+
 		utilWriteBMP(bmpBuffer, frame.width, frame.height, systemColorDepth,
 		             (const u8 *)frame.data, frame.stride);
 		theApp.aviRecorder->AddFrame(bmpBuffer);
