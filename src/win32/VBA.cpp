@@ -2393,11 +2393,18 @@ void VBA::winSetLanguageOption(int option, bool force)
 		// that ships without translations, not an error: fall back to the
 		// resources in the executable and say nothing about it.  Complaining
 		// here would put a message on screen at every start of every such
-		// build on a non English Windows.  A module that exists but was built
-		// for another revision is different: it was found and rejected, so
-		// say why the UI is about to fall back to English.
+		// build on a non English Windows.
+		//
+		// A module that was found but built for another revision is silent
+		// here as well, for the same reason: this runs on every start, and a
+		// user who installed a new executable over an old language file would
+		// get a message box they cannot do anything about before the window is
+		// even usable.  The reason is in the trace log (winLoadLanguage writes
+		// both versions), and the menu shows which language is in use.  Only a
+		// language the user picks in the dialog is worth a message, because
+		// only then is there a choice to make; see case 2.
 		if (l == NULL && languageVersionMismatch)
-			winLanguageLoadFailed(true, languageName);
+			winlog(_T("Language module for the system language is stale, using the executable's resources\n"));
 		if (languageModule != NULL)
 			/**/ ::FreeLibrary(languageModule);
 		languageModule = l;
@@ -2431,12 +2438,19 @@ void VBA::winSetLanguageOption(int option, bool force)
 		}
 		else
 		{
+			// force means "apply the saved option without asking", which is
+			// what happens at startup.  A module that is missing or stale is
+			// reported the same way as in case 0 - one line in the trace log,
+			// no message box - because the user is not choosing anything right
+			// now and the fallback to English already shows what happened.
 			if (languageName.IsEmpty())
 				return;
 			HINSTANCE l = winLoadLanguage(languageName);
 			if (l == NULL)
 			{
-				winLanguageLoadFailed(languageVersionMismatch, languageName);
+				if (!languageVersionMismatch)
+					winlog(_T("Language module vba_%s.dll is missing, using the executable's resources\n"),
+					       (LPCTSTR)languageName);
 				return;
 			}
 			AfxSetResourceHandle(l);
