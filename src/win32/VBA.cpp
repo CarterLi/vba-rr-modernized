@@ -617,7 +617,7 @@ VBA::VBA() : emulator(::theEmulator)
 	loadMakesCurrent		= false;
 	saveMakesCurrent		= false;
 	currentSlot				= 0;
-	showSlotTime			= false;
+	showSlotTime			= true;
 	frameSearchLoadValid	= false;
 	frameSearching			= false;
 	frameSearchSkipping		= false;
@@ -3078,7 +3078,7 @@ void VBA::loadSettings()
 	loadMakesCurrent   = regQueryDwordValue(_T("loadMakesCurrent"), false) ? true : false;
 	saveMakesCurrent   = regQueryDwordValue(_T("saveMakesCurrent"), false) ? true : false;
 	currentSlot		   = regQueryDwordValue(_T("currentSlot"), 0);
-	showSlotTime	   = regQueryDwordValue(_T("showSlotTime"), 0) ? true : false;
+	showSlotTime	   = regQueryDwordValue(_T("showSlotTime"), 1) ? true : false;
 
 	cheatsEnabled = regQueryDwordValue(_T("cheatsEnabled"), true) ? true : false;
 	autoSaveLoadCheatList  = regQueryDwordValue(_T("autoSaveCheatList"), 0) ? true : false;
