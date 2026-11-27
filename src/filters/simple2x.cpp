@@ -199,51 +199,20 @@ void Simple2x16(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
 #ifdef USE_SSE2
   Simple2x16_SSE2(srcPtr, srcPitch, dstPtr, dstPitch, width, height);
 #else
-  uint8_t *nextLine, *finish;
+  // Exact pixel count: the old pointer-compare loop wrote two pixels past an
+  // odd-width row and never terminated for height 0.
+  for (int y = 0; y < height; y++) {
+    const uint16_t *src = (const uint16_t *)(srcPtr + y * srcPitch);
+    uint16_t *dst0 = (uint16_t *)(dstPtr + (y * 2) * dstPitch);
+    uint16_t *dst1 = (uint16_t *)(dstPtr + (y * 2 + 1) * dstPitch);
 
-  nextLine = dstPtr + dstPitch;
-
-  do {
-    uint32_t *bP = (uint32_t *) srcPtr;
-    uint32_t *dP = (uint32_t *) dstPtr;
-    uint32_t *nL = (uint32_t *) nextLine;
-    uint32_t currentPixel;
-
-    finish = (uint8_t *) bP + ((width+2) << 1);
-    currentPixel = *bP++;
-
-    do {
-#ifdef WORDS_BIGENDIAN
-      uint32_t color = currentPixel >> 16;
-#else
-      uint32_t color = currentPixel & 0xffff;
-#endif
-
-      color = color | (color << 16);
-
-      *(dP) = color;
-      *(nL) = color;
-
-#ifdef WORDS_BIGENDIAN
-      color = currentPixel & 0xffff;
-#else
-      color = currentPixel >> 16;
-#endif
-      color = color| (color << 16);
-      *(dP + 1) = color;
-      *(nL + 1) = color;
-
-      currentPixel = *bP++;
-
-      dP += 2;
-      nL += 2;
-    } while ((uint8_t *) bP < finish);
-
-    srcPtr += srcPitch;
-    dstPtr += dstPitch << 1;
-    nextLine += dstPitch << 1;
+    for (int x = 0; x < width; x++) {
+      dst0[x * 2] = src[x];
+      dst0[x * 2 + 1] = src[x];
+      dst1[x * 2] = src[x];
+      dst1[x * 2 + 1] = src[x];
+    }
   }
-  while (--height);
 #endif
 }
 
@@ -253,38 +222,18 @@ void Simple2x32(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
 #ifdef USE_SSE2
   Simple2x32_SSE2(srcPtr, srcPitch, dstPtr, dstPitch, width, height);
 #else
-  uint8_t *nextLine, *finish;
+  for (int y = 0; y < height; y++) {
+    const uint32_t *src = (const uint32_t *)(srcPtr + y * srcPitch);
+    uint32_t *dst0 = (uint32_t *)(dstPtr + (y * 2) * dstPitch);
+    uint32_t *dst1 = (uint32_t *)(dstPtr + (y * 2 + 1) * dstPitch);
 
-  nextLine = dstPtr + dstPitch;
-
-  do {
-    uint32_t *bP = (uint32_t *) srcPtr;
-    uint32_t *dP = (uint32_t *) dstPtr;
-    uint32_t *nL = (uint32_t *) nextLine;
-    uint32_t currentPixel;
-
-    finish = (uint8_t *) bP + ((width+1) << 2);
-    currentPixel = *bP++;
-
-    do {
-      uint32_t color = currentPixel;
-
-      *(dP) = color;
-      *(dP+1) = color;
-      *(nL) = color;
-      *(nL + 1) = color;
-
-      currentPixel = *bP++;
-
-      dP += 2;
-      nL += 2;
-    } while ((uint8_t *) bP < finish);
-
-    srcPtr += srcPitch;
-    dstPtr += dstPitch << 1;
-    nextLine += dstPitch << 1;
+    for (int x = 0; x < width; x++) {
+      dst0[x * 2] = src[x];
+      dst0[x * 2 + 1] = src[x];
+      dst1[x * 2] = src[x];
+      dst1[x * 2 + 1] = src[x];
+    }
   }
-  while (--height);
 #endif
 }
 

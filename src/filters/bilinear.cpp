@@ -17,10 +17,37 @@
 
 #ifdef USE_SSE2
 
+static inline __m128i bilinear_avg2_floor(__m128i a, __m128i b) {
+    const __m128i zero = _mm_setzero_si128();
+    __m128i lo = _mm_srli_epi16(
+        _mm_add_epi16(_mm_unpacklo_epi8(a, zero), _mm_unpacklo_epi8(b, zero)), 1);
+    __m128i hi = _mm_srli_epi16(
+        _mm_add_epi16(_mm_unpackhi_epi8(a, zero), _mm_unpackhi_epi8(b, zero)), 1);
+    return _mm_packus_epi16(lo, hi);
+}
+
+static inline __m128i bilinear_avg4_floor(__m128i a, __m128i b,
+                                          __m128i c, __m128i d) {
+    const __m128i zero = _mm_setzero_si128();
+    __m128i lo = _mm_srli_epi16(
+        _mm_add_epi16(
+            _mm_add_epi16(_mm_unpacklo_epi8(a, zero), _mm_unpacklo_epi8(b, zero)),
+            _mm_add_epi16(_mm_unpacklo_epi8(c, zero), _mm_unpacklo_epi8(d, zero))),
+        2);
+    __m128i hi = _mm_srli_epi16(
+        _mm_add_epi16(
+            _mm_add_epi16(_mm_unpackhi_epi8(a, zero), _mm_unpackhi_epi8(b, zero)),
+            _mm_add_epi16(_mm_unpackhi_epi8(c, zero), _mm_unpackhi_epi8(d, zero))),
+        2);
+    return _mm_packus_epi16(lo, hi);
+}
+
 // Bilinear32: 2x scale with bilinear interpolation using SSE2
 // Operates directly on packed ARGB pixels using byte-wise averaging
 static void Bilinear32_SSE2(uint8_t *srcPtr, uint32_t srcPitch,
                              uint8_t *dstPtr, uint32_t dstPitch, int width, int height) {
+    const __m128i rgbMask = _mm_set1_epi32(0x00FFFFFF);
+
     for (int y = 0; y < height; y++) {
         uint32_t *src0 = reinterpret_cast<uint32_t*>(srcPtr + y * srcPitch);
         uint32_t *src1 = (y + 1 < height) ?
@@ -32,8 +59,10 @@ static void Bilinear32_SSE2(uint8_t *srcPtr, uint32_t srcPitch,
         // Process 4 source pixels at a time, output 8 destination pixels
         for (; x + 4 <= width; x += 4) {
             // Load 4 pixels from current row and next row
-            __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(&src0[x]));
-            __m128i c = _mm_loadu_si128(reinterpret_cast<const __m128i*>(&src1[x]));
+            __m128i a = _mm_and_si128(
+                _mm_loadu_si128(reinterpret_cast<const __m128i*>(&src0[x])), rgbMask);
+            __m128i c = _mm_and_si128(
+                _mm_loadu_si128(reinterpret_cast<const __m128i*>(&src1[x])), rgbMask);
 
             // Load shifted pixels (for right neighbors)
             __m128i b, d;
@@ -47,15 +76,13 @@ static void Bilinear32_SSE2(uint8_t *srcPtr, uint32_t srcPitch,
                 d = _mm_srli_si128(c, 4);
                 d = _mm_or_si128(d, _mm_slli_si128(_mm_shuffle_epi32(c, _MM_SHUFFLE(3, 3, 3, 3)), 12));
             }
+            b = _mm_and_si128(b, rgbMask);
+            d = _mm_and_si128(d, rgbMask);
 
-            // Compute interpolations using byte-wise averaging
-            // Upper right: (a + b) / 2
-            __m128i ab = _mm_avg_epu8(a, b);
-            // Lower left: (a + c) / 2
-            __m128i ac = _mm_avg_epu8(a, c);
-            // Lower right: (a + b + c + d) / 4 = avg(avg(a,b), avg(c,d))
-            __m128i cd = _mm_avg_epu8(c, d);
-            __m128i abcd = _mm_avg_epu8(ab, cd);
+            // Match the scalar path's floor division for each 8-bit channel.
+            __m128i ab = bilinear_avg2_floor(a, b);
+            __m128i ac = bilinear_avg2_floor(a, c);
+            __m128i abcd = bilinear_avg4_floor(a, b, c, d);
 
             // Interleave results for output
             // Row 0: [a0 ab0 a1 ab1 a2 ab2 a3 ab3]
@@ -77,22 +104,28 @@ static void Bilinear32_SSE2(uint8_t *srcPtr, uint32_t srcPitch,
 
         // Scalar tail
         for (; x < width; x++) {
-            uint32_t a_px = src0[x];
-            uint32_t b_px = (x + 1 < width) ? src0[x + 1] : a_px;
-            uint32_t c_px = src1[x];
-            uint32_t d_px = (x + 1 < width) ? src1[x + 1] : c_px;
+            uint32_t a_px = src0[x] & 0x00FFFFFF;
+            uint32_t b_px = (x + 1 < width) ? src0[x + 1] & 0x00FFFFFF : a_px;
+            uint32_t c_px = src1[x] & 0x00FFFFFF;
+            uint32_t d_px = (x + 1 < width) ? src1[x + 1] & 0x00FFFFFF : c_px;
 
-            // Use byte-wise averaging (matches _mm_avg_epu8 behavior)
             auto avg2 = [](uint32_t p1, uint32_t p2) -> uint32_t {
-                uint32_t rb = ((p1 & 0xFF00FF) + (p2 & 0xFF00FF) + 0x010001) >> 1;
-                uint32_t g  = ((p1 & 0x00FF00) + (p2 & 0x00FF00) + 0x000100) >> 1;
-                return (rb & 0xFF00FF) | (g & 0x00FF00);
+                return (((p1 & 0xFF) + (p2 & 0xFF)) >> 1) |
+                       (((((p1 >> 8) & 0xFF) + ((p2 >> 8) & 0xFF)) >> 1) << 8) |
+                       (((((p1 >> 16) & 0xFF) + ((p2 >> 16) & 0xFF)) >> 1) << 16);
+            };
+            auto avg4 = [](uint32_t p1, uint32_t p2, uint32_t p3,
+                           uint32_t p4) -> uint32_t {
+                return (((p1 & 0xFF) + (p2 & 0xFF) + (p3 & 0xFF) + (p4 & 0xFF)) >> 2) |
+                       (((((p1 >> 8) & 0xFF) + ((p2 >> 8) & 0xFF) +
+                          ((p3 >> 8) & 0xFF) + ((p4 >> 8) & 0xFF)) >> 2) << 8) |
+                       (((((p1 >> 16) & 0xFF) + ((p2 >> 16) & 0xFF) +
+                          ((p3 >> 16) & 0xFF) + ((p4 >> 16) & 0xFF)) >> 2) << 16);
             };
 
             uint32_t ab = avg2(a_px, b_px);
             uint32_t ac = avg2(a_px, c_px);
-            uint32_t cd = avg2(c_px, d_px);
-            uint32_t abcd = avg2(ab, cd);
+            uint32_t abcd = avg4(a_px, b_px, c_px, d_px);
 
             dst0[x * 2] = a_px;
             dst0[x * 2 + 1] = ab;
@@ -107,6 +140,9 @@ static void Bilinear32_SSE2(uint8_t *srcPtr, uint32_t srcPitch,
 #define RGB(r,g,b) ((r)>>3) << systemRedShift |\
   ((g) >> 3) << systemGreenShift |\
   ((b) >> 3) << systemBlueShift\
+
+// 32 bpp pixels carry full 8-bit channels: no 5-bit truncation here.
+#define RGB32(r,g,b) (((r) << 16) | ((g) << 8) | (b))
 
 static void fill_rgb_row_16(uint16_t *from, int src_width, uint8_t *row, int width)
 {
@@ -137,9 +173,10 @@ static void fill_rgb_row_32(uint32_t *from, int src_width, uint8_t *row, int wid
   uint8_t *all_stop = row + width*3;
   while (row < copy_start) {
     uint32_t color = *from++;
-    *row++ = ((color >> systemRedShift) & 0x1f) << 3;
-    *row++ = ((color >> systemGreenShift) & 0x1f) << 3;
-    *row++ = ((color >> systemBlueShift) & 0x1f) << 3;
+    // 32 bpp surface: full 8-bit channels, not the 16-bit 5-bit fields.
+    *row++ = (color >> 16) & 0xff;
+    *row++ = (color >> 8) & 0xff;
+    *row++ = color & 0xff;
   }
   // any remaining elements to be written to 'row' are a replica of the
   // preceding pixel
@@ -157,6 +194,9 @@ static void fill_rgb_row_32(uint32_t *from, int src_width, uint8_t *row, int wid
 void Bilinear(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
               uint8_t *dstPtr, uint32_t dstPitch, int width, int height)
 {
+  if (width <= 0 || height <= 0)
+    return;
+
   uint8_t row_cur[3*322];
   uint8_t row_next[3*322];
   uint8_t *rgb_row_cur = row_cur;
@@ -167,6 +207,7 @@ void Bilinear(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
 
   int from_width = width;
   uint16_t *from = (uint16_t *)srcPtr;
+  const int Nextline = srcPitch >> 1;
   fill_rgb_row_16(from, from_width, rgb_row_cur, width+1);
 
   for(int y = 0; y < height; y++) {
@@ -174,7 +215,7 @@ void Bilinear(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
     uint16_t *to_orig = to;
 
     if (y+1 < height)
-      fill_rgb_row_16(from+width+2, from_width, rgb_row_next,
+      fill_rgb_row_16(from+Nextline, from_width, rgb_row_next,
                    width+1);
     else
       fill_rgb_row_16(from, from_width, rgb_row_next, width+1);
@@ -240,6 +281,9 @@ void Bilinear(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
 void BilinearPlus(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
                   uint8_t *dstPtr, uint32_t dstPitch, int width, int height)
 {
+  if (width <= 0 || height <= 0)
+    return;
+
   uint8_t row_cur[3*322];
   uint8_t row_next[3*322];
   uint8_t *rgb_row_cur = row_cur;
@@ -250,6 +294,7 @@ void BilinearPlus(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
 
   int from_width = width;
   uint16_t *from = (uint16_t *)srcPtr;
+  const int Nextline = srcPitch >> 1;
   fill_rgb_row_16(from, from_width, rgb_row_cur, width+1);
 
   for(int y = 0; y < height; y++) {
@@ -257,7 +302,7 @@ void BilinearPlus(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
     uint16_t *to_orig = to;
 
     if (y+1 < height)
-      fill_rgb_row_16(from+width+2, from_width, rgb_row_next,
+      fill_rgb_row_16(from+Nextline, from_width, rgb_row_next,
                    width+1);
     else
       fill_rgb_row_16(from, from_width, rgb_row_next, width+1);
@@ -337,6 +382,9 @@ void Bilinear32(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
 #ifdef USE_SSE2
   Bilinear32_SSE2(srcPtr, srcPitch, dstPtr, dstPitch, width, height);
 #else
+  if (width <= 0 || height <= 0)
+    return;
+
   uint8_t row_cur[3*322];
   uint8_t row_next[3*322];
   uint8_t *rgb_row_cur = row_cur;
@@ -383,16 +431,16 @@ void Bilinear32(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
       uint8_t *db = next_row++;
 
       // upper left pixel in quad: just copy it in
-      *to++ = RGB(*ar, *ag, *ab);
+      *to++ = RGB32(*ar, *ag, *ab);
 
       // upper right
-      *to++ = RGB((*ar+*br)>>1, (*ag+*bg)>>1, (*ab+*bb)>>1);
+      *to++ = RGB32((*ar+*br)>>1, (*ag+*bg)>>1, (*ab+*bb)>>1);
 
       // lower left
-      *to_odd++ = RGB((*ar+*cr)>>1, (*ag+*cg)>>1, (*ab+*cb)>>1);
+      *to_odd++ = RGB32((*ar+*cr)>>1, (*ag+*cg)>>1, (*ab+*cb)>>1);
 
       // lower right
-      *to_odd++ = RGB((*ar+*br+*cr+*dr)>>2,
+      *to_odd++ = RGB32((*ar+*br+*cr+*dr)>>2,
                       (*ag+*bg+*cg+*dg)>>2,
                       (*ab+*bb+*cb+*db)>>2);
 
@@ -423,6 +471,9 @@ void Bilinear32(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
 void BilinearPlus32(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
                     uint8_t *dstPtr, uint32_t dstPitch, int width, int height)
 {
+  if (width <= 0 || height <= 0)
+    return;
+
   uint8_t row_cur[3*322];
   uint8_t row_next[3*322];
   uint8_t *rgb_row_cur = row_cur;
@@ -471,25 +522,25 @@ void BilinearPlus32(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */
       // upper left pixel in quad: just copy it in
       //*to++ = manip.rgb(*ar, *ag, *ab);
 #ifdef USE_ORIGINAL_BILINEAR_PLUS
-      *to++ = RGB(
+      *to++ = RGB32(
                   (((*ar)<<2) +((*ar)) + (*cr+*br+*br) )>> 3,
                   (((*ag)<<2) +((*ag)) + (*cg+*bg+*bg) )>> 3,
                   (((*ab)<<2) +((*ab)) + (*cb+*bb+*bb) )>> 3);
 #else
-      *to++ = RGB(
+      *to++ = RGB32(
                   (((*ar)<<3) +((*ar)<<1) + (*cr+*br+*br+*cr) )>> 4,
                   (((*ag)<<3) +((*ag)<<1) + (*cg+*bg+*bg+*cg) )>> 4,
                   (((*ab)<<3) +((*ab)<<1) + (*cb+*bb+*bb+*cb) )>> 4);
 #endif
 
       // upper right
-      *to++ = RGB((*ar+*br)>>1, (*ag+*bg)>>1, (*ab+*bb)>>1);
+      *to++ = RGB32((*ar+*br)>>1, (*ag+*bg)>>1, (*ab+*bb)>>1);
 
       // lower left
-      *to_odd++ = RGB((*ar+*cr)>>1, (*ag+*cg)>>1, (*ab+*cb)>>1);
+      *to_odd++ = RGB32((*ar+*cr)>>1, (*ag+*cg)>>1, (*ab+*cb)>>1);
 
       // lower right
-      *to_odd++ = RGB((*ar+*br+*cr+*dr)>>2,
+      *to_odd++ = RGB32((*ar+*br+*cr+*dr)>>2,
                       (*ag+*bg+*cg+*dg)>>2,
                       (*ab+*bb+*cb+*db)>>2);
 

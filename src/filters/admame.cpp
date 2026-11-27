@@ -52,8 +52,15 @@ static void internal_scale2x_32_sse2_single(uint32_t* dst,
                                              const uint32_t* src1,  // current row
                                              const uint32_t* src2,  // row below
                                              unsigned count) {
+    if (count == 0)
+        return;
+
     // First pixel (special case - no left neighbor)
     dst[0] = src1[0];
+    if (count == 1) {
+        dst[1] = src1[0];
+        return;
+    }
     if (src1[1] == src0[0] && src2[0] != src0[0])
         dst[1] = src0[0];
     else
@@ -149,8 +156,15 @@ static void internal_scale2x_16_sse2_single(uint16_t* dst,
                                             const uint16_t* src1,  // current row
                                             const uint16_t* src2,  // row below
                                             unsigned count) {
+    if (count == 0)
+        return;
+
     // First pixel (special case - no left neighbor)
     dst[0] = src1[0];
+    if (count == 1) {
+        dst[1] = src1[0];
+        return;
+    }
     if (src1[1] == src0[0] && src2[0] != src0[0])
         dst[1] = src0[0];
     else
@@ -232,8 +246,15 @@ static void internal_scale2x_16_sse2(uint16_t* dst0, uint16_t* dst1,
 
 #if !defined(USE_SSE2)
 static void internal_scale2x_16_def(uint16_t *dst, const uint16_t* src0, const uint16_t* src1, const uint16_t* src2, unsigned count) {
+  if (count == 0)
+    return;
+
   /* first pixel */
   dst[0] = src1[0];
+  if (count == 1) {
+    dst[1] = src1[0];
+    return;
+  }
   if (src1[1] == src0[0] && src2[0] != src0[0])
     dst[1] = src0[0];
   else
@@ -275,8 +296,15 @@ static void internal_scale2x_32_def(uint32_t* dst,
                                     const uint32_t* src2,
                                     unsigned count)
 {
+  if (count == 0)
+    return;
+
   /* first pixel */
   dst[0] = src1[0];
+  if (count == 1) {
+    dst[1] = src1[0];
+    return;
+  }
   if (src1[1] == src0[0] && src2[0] != src0[0])
     dst[1] = src0[0];
   else
@@ -316,27 +344,32 @@ static void internal_scale2x_32_def(uint32_t* dst,
 void AdMame2x(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
               uint8_t *dstPtr, uint32_t dstPitch, int width, int height)
 {
+  if (height <= 0 || width <= 0)
+    return;
+
   uint16_t *dst0 = (uint16_t *)dstPtr;
   uint16_t *dst1 = dst0 + (dstPitch >> 1);
 
   uint16_t *src0 = (uint16_t *)srcPtr;
   uint16_t *src1 = src0 + (srcPitch >> 1);
   uint16_t *src2 = src1 + (srcPitch >> 1);
+  // A one-row image is its own row below; never read past the surface.
+  uint16_t *srcBelow = height > 1 ? src1 : src0;
 
 #ifdef USE_SSE2
   // SSE2 path (64-bit builds and SSE2-capable 32-bit)
-  internal_scale2x_16_sse2(dst0, dst1, src0, src0, src1, width);
+  internal_scale2x_16_sse2(dst0, dst1, src0, src0, srcBelow, width);
 
-  int count = height;
-  count -= 2;
-  while(count) {
+  if (height == 1)
+    return;
+
+  for (int y = 1; y < height - 1; ++y) {
     dst0 += dstPitch;     // two output rows
     dst1 += dstPitch;
     internal_scale2x_16_sse2(dst0, dst1, src0, src1, src2, width);
     src0 = src1;
     src1 = src2;
     src2 += srcPitch >> 1;
-    --count;
   }
   dst0 += dstPitch;
   dst1 += dstPitch;
@@ -344,13 +377,13 @@ void AdMame2x(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
 
 #else
   {
-    internal_scale2x_16_def(dst0, src0, src0, src1, width);
-    internal_scale2x_16_def(dst1, src1, src0, src0, width);
+    internal_scale2x_16_def(dst0, src0, src0, srcBelow, width);
+    internal_scale2x_16_def(dst1, srcBelow, src0, src0, width);
 
-    int count = height;
+    if (height == 1)
+      return;
 
-    count -= 2;
-    while(count) {
+    for (int y = 1; y < height - 1; ++y) {
       dst0 += dstPitch;
       dst1 += dstPitch;
       internal_scale2x_16_def(dst0, src0, src1, src2, width);
@@ -358,7 +391,6 @@ void AdMame2x(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
       src0 = src1;
       src1 = src2;
       src2 += srcPitch >> 1;
-      --count;
     }
     dst0 += dstPitch;
     dst1 += dstPitch;
@@ -371,27 +403,31 @@ void AdMame2x(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
 void AdMame2x32(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
                 uint8_t *dstPtr, uint32_t dstPitch, int width, int height)
 {
+  if (height <= 0 || width <= 0)
+    return;
+
   uint32_t *dst0 = (uint32_t *)dstPtr;
   uint32_t *dst1 = dst0 + (dstPitch >> 2);
 
   uint32_t *src0 = (uint32_t *)srcPtr;
   uint32_t *src1 = src0 + (srcPitch >> 2);
   uint32_t *src2 = src1 + (srcPitch >> 2);
+  uint32_t *srcBelow = height > 1 ? src1 : src0;
 
 #ifdef USE_SSE2
   // SSE2 path (64-bit builds and SSE2-capable 32-bit)
-  internal_scale2x_32_sse2(dst0, dst1, src0, src0, src1, width);
+  internal_scale2x_32_sse2(dst0, dst1, src0, src0, srcBelow, width);
 
-  int count = height;
-  count -= 2;
-  while(count) {
+  if (height == 1)
+    return;
+
+  for (int y = 1; y < height - 1; ++y) {
     dst0 += dstPitch >> 1;
     dst1 += dstPitch >> 1;
     internal_scale2x_32_sse2(dst0, dst1, src0, src1, src2, width);
     src0 = src1;
     src1 = src2;
     src2 += srcPitch >> 2;
-    --count;
   }
   dst0 += dstPitch >> 1;
   dst1 += dstPitch >> 1;
@@ -399,13 +435,13 @@ void AdMame2x32(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
 
 #else
   // Scalar fallback
-  internal_scale2x_32_def(dst0, src0, src0, src1, width);
-  internal_scale2x_32_def(dst1, src1, src0, src0, width);
+  internal_scale2x_32_def(dst0, src0, src0, srcBelow, width);
+  internal_scale2x_32_def(dst1, srcBelow, src0, src0, width);
 
-  int count = height;
+  if (height == 1)
+    return;
 
-  count -= 2;
-  while(count) {
+  for (int y = 1; y < height - 1; ++y) {
     dst0 += dstPitch >> 1;
     dst1 += dstPitch >> 1;
     internal_scale2x_32_def(dst0, src0, src1, src2, width);
@@ -413,7 +449,6 @@ void AdMame2x32(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
     src0 = src1;
     src1 = src2;
     src2 += srcPitch >> 2;
-    --count;
   }
   dst0 += dstPitch >> 1;
   dst1 += dstPitch >> 1;

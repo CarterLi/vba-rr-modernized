@@ -93,7 +93,7 @@ static void Scanlines_SSE2(uint8_t *srcPtr, uint32_t srcPitch,
 // Row 1: [darkened original, darkened interpolated]
 static void ScanlinesTV32_SSE2(uint8_t *srcPtr, uint32_t srcPitch,
                                 uint8_t *dstPtr, uint32_t dstPitch, int width, int height) {
-    const __m128i mask = _mm_set1_epi32(0x00FEFEFE);
+    const __m128i mask = _mm_set1_epi32(static_cast<int32_t>(~RGB_LOW_BITS_MASK));
 
     for (int y = 0; y < height; y++) {
         uint32_t *src = reinterpret_cast<uint32_t*>(srcPtr + y * srcPitch);
@@ -264,54 +264,22 @@ void Scanlines (uint8_t *srcPtr, uint32_t srcPitch, uint8_t *,
 #ifdef USE_SSE2
   Scanlines_SSE2(srcPtr, srcPitch, dstPtr, dstPitch, width, height);
 #else
-  uint8_t *nextLine, *finish;
+  // One source pixel becomes two identical pixels on two output rows; the
+  // second row is the black scanline.  Loop over the exact pixel count so an
+  // odd width never writes past the end of a row (the old pointer-compare
+  // loop wrote two extra pixels per row, and never terminated at height 0).
+  for (int y = 0; y < height; y++) {
+    const uint16_t *src = (const uint16_t *)(srcPtr + y * srcPitch);
+    uint16_t *dst0 = (uint16_t *)(dstPtr + (y * 2) * dstPitch);
+    uint16_t *dst1 = (uint16_t *)(dstPtr + (y * 2 + 1) * dstPitch);
 
-  nextLine = dstPtr + dstPitch;
-
-  do {
-    uint32_t *bP = (uint32_t *) srcPtr;
-    uint32_t *dP = (uint32_t *) dstPtr;
-    uint32_t *nL = (uint32_t *) nextLine;
-    uint32_t currentPixel;
-    uint32_t nextPixel;
-
-    finish = (uint8_t *) bP + ((width+2) << 1);
-    nextPixel = *bP++;
-
-    do {
-      currentPixel = nextPixel;
-      nextPixel = *bP++;
-      uint32_t colorA, colorB;
-
-#ifdef WORDS_BIGENDIAN
-      colorA = currentPixel >> 16;
-      colorB = currentPixel & 0xffff;
-#else
-      colorA = currentPixel & 0xffff;
-      colorB = currentPixel >> 16;
-#endif
-
-      *(dP) = colorA | colorA<<16;
-      *(nL) = 0;
-
-#ifdef WORDS_BIGENDIAN
-      colorA = nextPixel >> 16;
-#else
-      colorA = nextPixel & 0xffff;
-#endif
-
-      *(dP + 1) = colorB | (colorB << 16);
-      *(nL + 1) = 0;
-
-      dP += 2;
-      nL += 2;
-    } while ((uint8_t *) bP < finish);
-
-    srcPtr += srcPitch;
-    dstPtr += dstPitch << 1;
-    nextLine += dstPitch << 1;
+    for (int x = 0; x < width; x++) {
+      dst0[x * 2] = src[x];
+      dst0[x * 2 + 1] = src[x];
+      dst1[x * 2] = 0;
+      dst1[x * 2 + 1] = 0;
+    }
   }
-  while (--height);
 #endif
 }
 
@@ -321,50 +289,18 @@ void Scanlines32(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
 #ifdef USE_SSE2
   Scanlines32_SSE2(srcPtr, srcPitch, dstPtr, dstPitch, width, height);
 #else
-  uint8_t *nextLine, *finish;
+  for (int y = 0; y < height; y++) {
+    const uint32_t *src = (const uint32_t *)(srcPtr + y * srcPitch);
+    uint32_t *dst0 = (uint32_t *)(dstPtr + (y * 2) * dstPitch);
+    uint32_t *dst1 = (uint32_t *)(dstPtr + (y * 2 + 1) * dstPitch);
 
-  nextLine = dstPtr + dstPitch;
-
-  do {
-    uint32_t *bP = (uint32_t *) srcPtr;
-    uint32_t *dP = (uint32_t *) dstPtr;
-    uint32_t *nL = (uint32_t *) nextLine;
-    uint32_t currentPixel;
-    uint32_t nextPixel;
-
-    finish = (uint8_t *) bP + ((width+1) << 2);
-    nextPixel = *bP++;
-
-    do {
-      currentPixel = nextPixel;
-      nextPixel = *bP++;
-
-      uint32_t colorA, colorB;
-
-      colorA = currentPixel;
-      colorB = nextPixel;
-
-      *(dP) = colorA;
-      *(dP+1) = colorA;
-      *(nL) = 0;
-      *(nL+1) = 0;
-
-      *(dP + 2) = colorB;
-      *(dP + 3) = colorB;
-      *(nL+2) = 0;
-      *(nL+3) = 0;
-
-      nextPixel = *bP++;
-
-      dP += 4;
-      nL += 4;
-    } while ((uint8_t *) bP < finish);
-
-    srcPtr += srcPitch;
-    dstPtr += dstPitch << 1;
-    nextLine += dstPitch << 1;
+    for (int x = 0; x < width; x++) {
+      dst0[x * 2] = src[x];
+      dst0[x * 2 + 1] = src[x];
+      dst1[x * 2] = 0;
+      dst1[x * 2 + 1] = 0;
+    }
   }
-  while (--height);
 #endif
 }
 
@@ -374,59 +310,31 @@ void ScanlinesTV(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
 #ifdef USE_SSE2
   ScanlinesTV_SSE2(srcPtr, srcPitch, dstPtr, dstPitch, width, height);
 #else
-  uint8_t *nextLine, *finish;
   uint32_t colorMask = ~(RGB_LOW_BITS_MASK | (RGB_LOW_BITS_MASK << 16));
 
-  nextLine = dstPtr + dstPitch;
+  for (int y = 0; y < height; y++) {
+    const uint16_t *src = (const uint16_t *)(srcPtr + y * srcPitch);
+    uint16_t *dst0 = (uint16_t *)(dstPtr + (y * 2) * dstPitch);
+    uint16_t *dst1 = (uint16_t *)(dstPtr + (y * 2 + 1) * dstPitch);
 
-  do {
-    uint32_t *bP = (uint32_t *) srcPtr;
-    uint32_t *dP = (uint32_t *) dstPtr;
-    uint32_t *nL = (uint32_t *) nextLine;
-    uint32_t currentPixel;
-    uint32_t nextPixel;
+    for (int x = 0; x < width; x++) {
+      uint16_t colorA = src[x];
+      uint16_t colorB = (x + 1 < width) ? src[x + 1] : colorA;
+      uint16_t interp = (uint16_t)(((colorA & colorMask) >> 1) +
+                                   ((colorB & colorMask) >> 1));
 
-    finish = (uint8_t *) bP + ((width+2) << 1);
-    nextPixel = *bP++;
+      dst0[x * 2] = colorA;
+      dst0[x * 2 + 1] = interp;
 
-    do {
-      currentPixel = nextPixel;
-      nextPixel = *bP++;
+      uint16_t darkA = (uint16_t)((colorA & colorMask) >> 1);
+      darkA = (uint16_t)(darkA + ((darkA & colorMask) >> 1));
+      uint16_t darkInterp = (uint16_t)((interp & colorMask) >> 1);
+      darkInterp = (uint16_t)(darkInterp + ((darkInterp & colorMask) >> 1));
 
-      uint32_t colorA, colorB;
-
-#ifdef WORDS_BIGENDIAN
-      colorA = currentPixel >> 16;
-      colorB = currentPixel & 0xFFFF;
-#else
-      colorA = currentPixel & 0xFFFF;
-      colorB = currentPixel >> 16;
-#endif
-
-      *(dP) = colorA = colorA | ((((colorA & colorMask) >> 1) +
-                                  ((colorB & colorMask) >> 1))) << 16;
-      colorA = ((colorA & colorMask) >> 1);
-      colorA += ((colorA & colorMask) >> 1);
-      *(nL) = colorA;
-
-      colorA = nextPixel & 0xFFFF;
-
-      *(dP + 1) = colorB = colorB | ((((colorA & colorMask) >> 1) +
-                                      ((colorB & colorMask) >> 1))) << 16;
-      colorB = ((colorB & colorMask) >> 1);
-      colorB += ((colorB & colorMask) >> 1);
-
-      *(nL + 1) = colorB;
-
-      dP += 2;
-      nL += 2;
-    } while ((uint8_t *) bP < finish);
-
-    srcPtr += srcPitch;
-    dstPtr += dstPitch << 1;
-    nextLine += dstPitch << 1;
+      dst1[x * 2] = darkA;
+      dst1[x * 2 + 1] = darkInterp;
+    }
   }
-  while (--height);
 #endif
 }
 
@@ -436,49 +344,31 @@ void ScanlinesTV32(uint8_t *srcPtr, uint32_t srcPitch, uint8_t * /* deltaPtr */,
 #ifdef USE_SSE2
   ScanlinesTV32_SSE2(srcPtr, srcPitch, dstPtr, dstPitch, width, height);
 #else
-  uint8_t *nextLine, *finish;
   uint32_t colorMask = ~RGB_LOW_BITS_MASK;
 
-  nextLine = dstPtr + dstPitch;
+  for (int y = 0; y < height; y++) {
+    const uint32_t *src = (const uint32_t *)(srcPtr + y * srcPitch);
+    uint32_t *dst0 = (uint32_t *)(dstPtr + (y * 2) * dstPitch);
+    uint32_t *dst1 = (uint32_t *)(dstPtr + (y * 2 + 1) * dstPitch);
 
-  do {
-    uint32_t *bP = (uint32_t *) srcPtr;
-    uint32_t *dP = (uint32_t *) dstPtr;
-    uint32_t *nL = (uint32_t *) nextLine;
-    uint32_t currentPixel;
-    uint32_t nextPixel;
+    for (int x = 0; x < width; x++) {
+      uint32_t colorA = src[x];
+      uint32_t colorB = (x + 1 < width) ? src[x + 1] : colorA;
+      uint32_t interp = ((colorA & colorMask) >> 1) +
+                        ((colorB & colorMask) >> 1);
 
-    finish = (uint8_t *) bP + ((width+1) << 2);
-    nextPixel = *bP++;
+      dst0[x * 2] = colorA;
+      dst0[x * 2 + 1] = interp;
 
-    do {
-      currentPixel = nextPixel;
-      nextPixel = *bP++;
+      interp = ((interp & colorMask) >> 1);
+      interp += ((interp & colorMask) >> 1);
 
-      uint32_t colorA, colorB, temp;
+      uint32_t darkA = ((colorA & colorMask) >> 1);
+      darkA += ((darkA & colorMask) >> 1);
 
-      colorA = currentPixel;
-      colorB = nextPixel;
-
-      *(dP) = colorA;
-      *(dP+1) = temp = ((colorA & colorMask) >> 1) +
-        ((colorB & colorMask) >> 1);
-      temp = ((temp & colorMask) >> 1);
-      temp += ((temp & colorMask) >> 1);
-      colorA = ((colorA & colorMask) >> 1);
-      colorA += ((colorA & colorMask) >> 1);
-
-      *(nL) = colorA;
-      *(nL+1) = temp;
-
-      dP += 2;
-      nL += 2;
-    } while ((uint8_t *) bP < finish);
-
-    srcPtr += srcPitch;
-    dstPtr += dstPitch << 1;
-    nextLine += dstPitch << 1;
+      dst1[x * 2] = darkA;
+      dst1[x * 2 + 1] = interp;
+    }
   }
-  while (--height);
 #endif
 }

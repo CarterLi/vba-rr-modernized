@@ -32,7 +32,7 @@ void hq3x(unsigned char *pIn,  unsigned int srcPitch,
 
 	for (j = 0; j < Yres; j++)
 	{
-		if ((j > 0) || (j < Yres - 1))
+		if ((j > 0) && (j < Yres - 1))
 			line = srcPitch;
 		else
 			line = 0;
@@ -112,6 +112,7 @@ void hq3xS(unsigned char *pIn,  unsigned int srcPitch,
            int Xres, int Yres)
 {
 	int i, j;
+	unsigned int line;
 	PIXELTYPE c[10];
 
 	// +----+----+----+
@@ -127,19 +128,42 @@ void hq3xS(unsigned char *pIn,  unsigned int srcPitch,
 
 	for (j = 0; j < Yres; j++)
 	{
+		if ((j > 0) && (j < Yres - 1))
+			line = srcPitch;
+		else
+			line = 0;
+
 		for (i = 0; i < Xres; i++)
 		{
-			c[2] = *((PIXELTYPE *)(pIn - srcPitch));
+			c[2] = *((PIXELTYPE *)(pIn - line));
 			c[5] = *((PIXELTYPE *)(pIn));
-			c[8] = *((PIXELTYPE *)(pIn + srcPitch));
+			c[8] = *((PIXELTYPE *)(pIn + line));
 
-			c[1] = *((PIXELTYPE *)(pIn - srcPitch - SIZE_PIXEL));
-			c[4] = *((PIXELTYPE *)(pIn        - SIZE_PIXEL));
-			c[7] = *((PIXELTYPE *)(pIn + srcPitch - SIZE_PIXEL));
+			if (i > 0)
+			{
+				c[1] = *((PIXELTYPE *)(pIn - line - SIZE_PIXEL));
+				c[4] = *((PIXELTYPE *)(pIn        - SIZE_PIXEL));
+				c[7] = *((PIXELTYPE *)(pIn + line - SIZE_PIXEL));
+			}
+			else
+			{
+				c[1] = c[2];
+				c[4] = c[5];
+				c[7] = c[8];
+			}
 
-			c[3] = *((PIXELTYPE *)(pIn - srcPitch + SIZE_PIXEL));
-			c[6] = *((PIXELTYPE *)(pIn        + SIZE_PIXEL));
-			c[9] = *((PIXELTYPE *)(pIn + srcPitch + SIZE_PIXEL));
+			if (i < Xres - 1)
+			{
+				c[3] = *((PIXELTYPE *)(pIn - line + SIZE_PIXEL));
+				c[6] = *((PIXELTYPE *)(pIn        + SIZE_PIXEL));
+				c[9] = *((PIXELTYPE *)(pIn + line + SIZE_PIXEL));
+			}
+			else
+			{
+				c[3] = c[2];
+				c[6] = c[5];
+				c[9] = c[8];
+			}
 
 			int pattern = 0;
 

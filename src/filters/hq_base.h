@@ -335,6 +335,12 @@
 #endif // #ifdef _HQ4X
 
 // function header
+#if defined(__GNUC__) || defined(__clang__)
+#define HQ_UNLIKELY(condition) __builtin_expect(!!(condition), 0)
+#else
+#define HQ_UNLIKELY(condition) (condition)
+#endif
+
 #ifdef _16BIT
 #ifdef _HQ3X
         void hq3x16(
@@ -376,7 +382,10 @@ int Xres, int Yres )
         // +----+----+----+
 
         for (y = 0; y < Yres; y++) {
-                if (y == 0) {
+                if (HQ_UNLIKELY(Yres == 1)) {
+                        linePlus = 0;
+                        lineMinus = 0;
+                } else if (y == 0) {
                         linePlus = srcPitch;
                         lineMinus = 0;
                 } else if (y == (Yres - 1)) {
@@ -481,6 +490,7 @@ void hq4x32_32(unsigned char *pIn,  unsigned int srcPitch, unsigned char *, unsi
 #undef SIZE_PIXEL
 #undef COLORTYPE
 #undef _MAGNIFICATION
+#undef HQ_UNLIKELY
 #undef RGBtoYUV
 #undef Interp1
 #undef Interp2
